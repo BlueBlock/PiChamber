@@ -46,6 +46,13 @@ import {
 } from './updater-channel.mjs';
 import { resolveUpdaterFeed } from './updater-feed.mjs';
 import {
+  checkForCustomSmbUpdate,
+  cleanupStagedCustomSmbInstallers,
+  launchCustomSmbInstaller,
+  resolveCustomSmbUpdaterConfig,
+  stageCustomSmbUpdate,
+} from './custom-smb-updater.mjs';
+import {
   buildLinuxInstalledApps,
   buildLinuxOpenSpecs,
   fetchLinuxAppIcons,
@@ -290,6 +297,8 @@ const state = {
   installingUpdate: false,
   linuxUpdateInProgress: false,
   pendingUpdate: null,
+  updateDownloadPromise: null,
+  updateDownloadVersion: null,
   unreachableHosts: new Set(),
   windowCounter: 1,
   focusedWindowIds: new Set(),
@@ -3122,6 +3131,16 @@ const setupAutoUpdater = () => {
   if (!app.isPackaged) {
     return;
   }
+  const customSmbConfig = resolveCustomSmbUpdaterConfig();
+  if (customSmbConfig) {
+    log.info('[electron] custom SMB updater configured', {
+      productName: customSmbConfig.productName,
+      sharePaths: customSmbConfig.sharePaths,
+      built: customSmbConfig.built || null,
+    });
+    void cleanupStagedCustomSmbInstallers();
+    return;
+  }
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.allowPrerelease = false;
@@ -4345,9 +4364,26 @@ const handleInvoke = async (browserWindow, command, args = {}, senderContext) =>
     }
 
     case 'desktop_check_for_updates': {
+      const currentVersion = APP_VERSION;
+      const customSmbConfig = resolveCustomSmbUpdaterConfig();
+      if (customSmbConfig) {
+        const customResult = await checkForCustomSmbUpdate({
+          config: customSmbConfig,
+          currentVersion,
+          pendingUpdate: state.pendingUpdate,
+          localStampPath: resolvePiChamberDataPath('custom-build.txt'),
+        });
+        state.pendingUpdate = customResult.pendingUpdate;
+        return {
+          available: customResult.available,
+          currentVersion: customResult.currentVersion,
+          version: customResult.available ? customResult.nextVersion : null,
+          body: customResult.body,
+          date: customResult.date,
+        };
+      }
       const packageType = currentLinuxPackageType();
       assertUpdaterCapability({ packaged: app.isPackaged, packageType });
-      const currentVersion = APP_VERSION;
       if (desktopUpdaterChecks) {
         const updateChannel = resolveDesktopUpdateChannel(readSettingsRoot().desktopUpdateChannel);
         desktopUpdaterChecks = resolveUpdaterChecks({
@@ -4383,6 +4419,25 @@ const handleInvoke = async (browserWindow, command, args = {}, senderContext) =>
     }
 
     case 'desktop_download_and_install_update':
+      if (state.pendingUpdate?.customSmb) {
+        setTaskbarProgress(0.01);
+        try {
+          await stageCustomSmbUpdate({
+            state,
+            onProgress: (payload) => {
+              if (payload?.event === 'Progress') {
+                const total = Number(payload.data?.total || 0);
+                const downloaded = Number(payload.data?.downloaded || 0);
+                setTaskbarProgress(total > 0 ? Math.max(0, Math.min(1, downloaded / total)) : 0.01);
+              }
+              emitToAllWindows('pichamber:update-progress', mapUpdaterProgressEvent(payload));
+            },
+          });
+          return null;
+        } finally {
+          setTaskbarProgress(-1);
+        }
+      }
       assertUpdaterCapability({ packaged: app.isPackaged, packageType: currentLinuxPackageType() });
       setTaskbarProgress(0.01);
       emitToAllWindows('pichamber:update-progress', mapUpdaterProgressEvent({
@@ -4475,6 +4530,13 @@ const handleInvoke = async (browserWindow, command, args = {}, senderContext) =>
               state.linuxUpdateInProgress = false;
               killSidecar();
               app.relaunch();
+              app.exit(0);
+              return;
+            }
+
+            if (state.pendingUpdate?.customSmb) {
+              killSidecar();
+              await launchCustomSmbInstaller({ pendingUpdate: state.pendingUpdate, log });
               app.exit(0);
               return;
             }
