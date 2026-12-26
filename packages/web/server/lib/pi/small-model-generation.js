@@ -1,10 +1,6 @@
-import {
-  createAgentSessionFromServices,
-  createAgentSessionRuntime,
-  createAgentSessionServices,
-  getAgentDir,
-  SessionManager,
-} from '@earendil-works/pi-coding-agent';
+// The server imports this at startup but generates later, if at all; the SDK is
+// some 1,500 modules, so it loads on first use.
+const loadPiSdk = () => import('@earendil-works/pi-coding-agent');
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const SMALL_MODEL_SYSTEM_PROMPT = [
@@ -15,11 +11,11 @@ const SMALL_MODEL_SYSTEM_PROMPT = [
   'Return only the requested transformed value.',
 ].join(' ');
 
-const resolveAgentDir = () => {
+const resolveAgentDir = async () => {
   const configured = typeof process.env.PICHAMBER_PI_AGENT_DIR === 'string'
     ? process.env.PICHAMBER_PI_AGENT_DIR.trim()
     : '';
-  return configured || getAgentDir();
+  return configured || (await loadPiSdk()).getAgentDir();
 };
 
 const readAssistantText = (messages) => {
@@ -36,14 +32,15 @@ const readAssistantText = (messages) => {
     .trim();
 };
 
+/**
+ * `sessionModels` is an open session's Pi `ModelRuntime`. This run loads no
+ * extensions, so it takes a model only an extension provides from there.
+ */
 export const createSmallModelGenerator = ({
-  agentDir = resolveAgentDir(),
+  agentDir,
   timeoutMs = DEFAULT_TIMEOUT_MS,
-  createServices = createAgentSessionServices,
-  createSession = createAgentSessionFromServices,
-  createRuntime = createAgentSessionRuntime,
-  inMemorySession = (cwd) => SessionManager.inMemory(cwd),
-} = {}) => async ({ directory, prompt, model, thinkingLevel }) => {
+  createServices = async (options) => (await loadPiSdk()).createAgentSessionServices(options),
+} = {}) => async ({ directory, prompt, model, thinkingLevel, sessionModels }) => {
   if (typeof directory !== 'string' || directory.length === 0) throw new Error('Small-model directory is required');
   if (typeof prompt !== 'string' || prompt.trim().length === 0) throw new Error('Small-model prompt is required');
   if (!model || typeof model.providerId !== 'string' || typeof model.modelId !== 'string') {
@@ -52,8 +49,9 @@ export const createSmallModelGenerator = ({
     throw error;
   }
 
+  const { SessionManager, createAgentSessionFromServices, createAgentSessionRuntime } = await loadPiSdk();
   const runtimeFactory = async ({ cwd, agentDir: runtimeAgentDir, sessionManager, sessionStartEvent }) => {
-    const services = await createServices({
+    const cleanServices = await createServices({
       cwd,
       agentDir: runtimeAgentDir,
       resourceLoaderOptions: {
@@ -64,14 +62,18 @@ export const createSmallModelGenerator = ({
         systemPromptOverride: () => SMALL_MODEL_SYSTEM_PROMPT,
       },
     });
-    const selectedModel = services.modelRuntime.getModel(model.providerId, model.modelId);
+    const find = (runtime) => runtime?.getModel(model.providerId, model.modelId);
+    const services = !find(cleanServices.modelRuntime) && find(sessionModels)
+      ? { ...cleanServices, modelRuntime: sessionModels }
+      : cleanServices;
+    const selectedModel = find(services.modelRuntime);
     if (!selectedModel) {
       const error = new Error('The configured small model is unavailable');
       error.code = 'SMALL_MODEL_UNAVAILABLE';
       throw error;
     }
     return {
-      ...(await createSession({
+      ...(await createAgentSessionFromServices({
         services,
         sessionManager,
         sessionStartEvent,
@@ -85,17 +87,18 @@ export const createSmallModelGenerator = ({
     };
   };
 
-  const runtime = await createRuntime(runtimeFactory, {
+  const runtime = await createAgentSessionRuntime(runtimeFactory, {
     cwd: directory,
-    agentDir,
-    sessionManager: inMemorySession(directory),
+    agentDir: agentDir ?? await resolveAgentDir(),
+    sessionManager: SessionManager.inMemory(directory),
   });
 
   let timer;
   try {
-    await runtime.session.sendUserMessage(prompt.trim(), { expandPromptTemplates: false });
     await Promise.race([
-      runtime.session.waitForIdle(),
+      // Pi settles this only when the turn ends, so the clock starts with it.
+      runtime.session.sendUserMessage(prompt.trim(), { expandPromptTemplates: false })
+        .then(() => runtime.session.waitForIdle()),
       new Promise((_, reject) => {
         timer = setTimeout(() => {
           void runtime.session.abort().catch(() => undefined);
