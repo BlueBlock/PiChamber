@@ -69,6 +69,8 @@ export const state = {
   installingUpdate: false,
   linuxUpdateInProgress: false,
   pendingUpdate: null,
+  updateDownloadPromise: null,
+  updateDownloadVersion: null,
 };
 
 export const liveMainWindow = () => (

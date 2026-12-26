@@ -4,7 +4,15 @@ import { APP_VERSION, isLinux, isMac, linuxPackageType, state } from './desktop-
 import { app, dialog } from 'electron';
 import log from 'electron-log/main.js';
 import updaterPkg from 'electron-updater';
+import { resolvePiChamberDataPath } from '@pi-chamber/web/server/lib/pichamber-data-dir.js';
 
+import {
+  checkForCustomSmbUpdate,
+  cleanupStagedCustomSmbInstallers,
+  launchCustomSmbInstaller,
+  resolveCustomSmbUpdaterConfig,
+  stageCustomSmbUpdate,
+} from './custom-smb-updater.mjs';
 import { installLinuxAppImageUpdate } from './linux-appimage-update.mjs';
 import { installLinuxPackageUpdate, unescapeUpdaterInstallerPath } from './linux-package-update.mjs';
 import { stopServerForQuit } from './local-server.mjs';
@@ -43,6 +51,16 @@ export const getUpdateChannel = () => resolveDesktopUpdateChannel(readSettings()
 
 export const setupAutoUpdater = () => {
   if (!app.isPackaged) return;
+  const customSmbConfig = resolveCustomSmbUpdaterConfig();
+  if (customSmbConfig) {
+    log.info('[electron] custom SMB updater configured', {
+      productName: customSmbConfig.productName,
+      sharePaths: customSmbConfig.sharePaths,
+      built: customSmbConfig.built || null,
+    });
+    void cleanupStagedCustomSmbInstallers();
+    return;
+  }
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.fullChangelog = true;
@@ -93,6 +111,23 @@ export const checkForUpdates = async () => {
       date: null,
     };
   }
+  const customSmbConfig = resolveCustomSmbUpdaterConfig();
+  if (customSmbConfig) {
+    const customResult = await checkForCustomSmbUpdate({
+      config: customSmbConfig,
+      currentVersion: APP_VERSION,
+      pendingUpdate: state.pendingUpdate,
+      localStampPath: resolvePiChamberDataPath('custom-build.txt'),
+    });
+    state.pendingUpdate = customResult.pendingUpdate;
+    return {
+      available: customResult.available,
+      currentVersion: customResult.currentVersion,
+      version: customResult.available ? customResult.nextVersion : null,
+      body: customResult.body,
+      date: customResult.date,
+    };
+  }
   assertCanUpdate();
   const { available, updateInfo, nextVersion } = await coordinator.check({
     currentVersion: APP_VERSION,
@@ -111,6 +146,25 @@ export const checkForUpdates = async () => {
 export const downloadUpdate = async () => {
   if (isOfflineModeEnabled()) {
     throw new Error('Updates are disabled in offline mode.');
+  }
+  if (state.pendingUpdate?.customSmb) {
+    setTaskbarProgress(0.01);
+    try {
+      await stageCustomSmbUpdate({
+        state,
+        onProgress: (payload) => {
+          if (payload?.event === 'Progress') {
+            const total = Number(payload.data?.total || 0);
+            const downloaded = Number(payload.data?.downloaded || 0);
+            setTaskbarProgress(total > 0 ? Math.max(0, Math.min(1, downloaded / total)) : 0.01);
+          }
+          emitProgress(payload?.event, payload?.data ?? {});
+        },
+      });
+      return;
+    } finally {
+      setTaskbarProgress(-1);
+    }
   }
   assertCanUpdate();
   setTaskbarProgress(0.01);
@@ -145,6 +199,12 @@ const installLinuxUpdate = async () => {
 };
 
 const installUpdate = async () => {
+  if (state.pendingUpdate?.customSmb) {
+    void stopServerForQuit();
+    await launchCustomSmbInstaller({ pendingUpdate: state.pendingUpdate, log });
+    app.exit(0);
+    return;
+  }
   if (!isLinux) {
     void stopServerForQuit();
     autoUpdater.quitAndInstall();
