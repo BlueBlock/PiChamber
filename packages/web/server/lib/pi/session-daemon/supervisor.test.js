@@ -221,7 +221,9 @@ describe('what an earlier server left behind', () => {
     await utimes(supervisor.paths[file], past, past);
     expect(await supervisor.start()).toMatchObject({ state: 'ready', reused: false });
     // The new daemon records its own start beside its pid.
-    if (process.platform !== 'win32') expect((await readState(supervisor)).pidStart).toMatch(/^(\d+(@[0-9a-f-]+)?|darwin-\d+)$/);
+    if (process.platform === 'linux' || process.platform === 'darwin' || process.platform === 'win32') {
+      expect((await readState(supervisor)).pidStart).toMatch(/^(\d+(@[0-9a-f-]+)?|darwin-\d+|win32-\d+)$/);
+    }
   });
 
   it('stops a start while the process that wrote the state file runs', async () => {
