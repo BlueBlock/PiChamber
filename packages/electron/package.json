@@ -17,7 +17,7 @@
     "electron-updater": "^6.8.12"
   },
   "devDependencies": {
-    "@electron/rebuild": "^3.7.2",
+    "@electron/rebuild": "^4.2.0",
     "electron": "^41.10.7",
     "electron-builder": "^26.18.1"
   },
