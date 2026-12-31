@@ -10,7 +10,7 @@ import { resolvePiChamberDataDir } from '../../pichamber-data-dir.js';
 import { CrossProcessLockError, readSmallRegularFile, withCrossProcessLock } from '../../server/cross-process-lock.js';
 import { isRecordedProcess, readProcessStart } from '../../server/process-identity.js';
 import { resolveServerProfile } from '../../server/server-profile.js';
-import { resolvePiSessionDaemonPaths } from './daemon-paths.js';
+import { maxUnixSocketPathBytes, resolvePiSessionDaemonPaths } from './daemon-paths.js';
 import { requestSessionDaemon, SessionDaemonClientError, subscribeSessionDaemon } from './ipc-client.js';
 import { isId, isLocalSessionDaemonEndpoint, SESSION_DAEMON_PROTOCOL_VERSION as PROTOCOL_VERSION } from './ipc-protocol.js';
 import { createLauncherRecord, readProcessIdentityFor } from './launcher-record.js';
@@ -22,9 +22,6 @@ const DAEMON_READY_TIMEOUT_MS = 15_000;
 // 15 s; the start still fails closed, it only waits longer.
 const SANDBOX_DAEMON_READY_TIMEOUT_MS = 45_000;
 const RETRY_DELAY_MS = 100;
-// sun_path holds 108 bytes on Linux and 104 on macOS, including the
-// terminating NUL.
-const maxUnixSocketPathBytes = (platform) => (platform === 'darwin' ? 103 : 107);
 const DAEMON_ENTRYPOINT = fileURLToPath(new URL('./daemon-process.js', import.meta.url));
 /** The daemon refused to start over a session file; starting it again does not help. */
 const PERMANENT_FAILURES = new Set(['MALFORMED_SESSION_JSONL', 'SESSION_JSONL_UNREADABLE']);

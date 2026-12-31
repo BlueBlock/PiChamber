@@ -394,9 +394,19 @@ describe('server profiles', () => {
     }
     expect(new Set(all.map(({ endpoint }) => endpoint)).size).toBe(3);
     // Sockets go in the user's runtime folder when the system has one.
-    const socketFor = (XDG_RUNTIME_DIR) => supervise({ platform: 'linux', env: { XDG_RUNTIME_DIR } }).paths.endpoint;
-    expect(socketFor('/run/user/7')).toBe('/run/user/7/pichamber/pi-daemons/web/daemon.sock');
-    expect(socketFor(' ')).toBe(join(dataDir, 'runtime', 'pi-daemons', 'web', 'daemon.sock'));
+    const socketFor = (XDG_RUNTIME_DIR, platform = 'linux') => supervise({ platform, env: { XDG_RUNTIME_DIR } }).paths;
+    expect(socketFor('/run/user/7').endpoint).toBe('/run/user/7/pichamber/pi-daemons/web/daemon.sock');
+    expect(socketFor(' ').endpoint).toBe(join(dataDir, 'runtime', 'pi-daemons', 'web', 'daemon.sock'));
+    // Deep POSIX runtime paths fall back to a deterministic short hashed /tmp directory
+    // so both daemon.sock and open-url.sock stay below the Unix sun_path byte limit.
+    const deepXdg = `/home/tester/work/nested-project/${'a'.repeat(55)}`;
+    const linuxShort = socketFor(deepXdg, 'linux');
+    expect(linuxShort.endpoint).toMatch(/^\/tmp\/pc-[0-9a-f]{16}\/daemon\.sock$/);
+    expect(linuxShort.openUrlSocket).toMatch(/^\/tmp\/pc-[0-9a-f]{16}\/open-url\.sock$/);
+    expect(Buffer.byteLength(linuxShort.openUrlSocket)).toBeLessThanOrEqual(107);
+    expect(socketFor(deepXdg, 'linux').endpoint).toBe(linuxShort.endpoint);
+    const macShort = socketFor(`/Users/tester/work/${'b'.repeat(55)}`, 'darwin');
+    expect(Buffer.byteLength(macShort.openUrlSocket)).toBeLessThanOrEqual(103);
     // Windows has no socket files, so the pipe is named per user.
     expect(supervise({ platform: 'win32' }).paths.endpoint).toMatch(/^\\\\\.\\pipe\\pichamber-pi-session-daemon-[0-9a-f]{16}-web$/);
   });
