@@ -16,6 +16,7 @@ import { useSessionShelfStore } from '@/stores/useSessionShelfStore';
 import { useSidebarSpaceStore } from '@/stores/useSidebarSpaceStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { useWorktreeStore } from '@/stores/useWorktreeStore';
+import { getDeferredSafeStorage } from '@/stores/utils/safeStorage';
 import { observeSessionActivityEvent, resetSessionOrdering } from '@/sync/session-ordering';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import {
@@ -39,9 +40,17 @@ const initialStores = [
 let pi: FakePi;
 const NOW = Date.UTC(2027, 0, 1, 18, 0, 0);
 
+const clearSidebarStorage = () => {
+  const storage = getDeferredSafeStorage();
+  storage.removeItem(COLLAPSED_FOLDERS_STORAGE_KEY);
+  storage.removeItem(EXPANDED_SHELVES_STORAGE_KEY);
+  writeFolderFilter([]);
+  localStorage.clear();
+};
+
 beforeEach(() => {
   pi = new FakePi();
-  localStorage.clear();
+  clearSidebarStorage();
   setActiveSidebarSearchQuery('');
   resetSessionOrdering();
   getPiSessionStore().clear();
@@ -60,7 +69,7 @@ beforeEach(() => {
 
 afterEach(() => {
   setActiveSidebarSearchQuery('');
-  localStorage.clear();
+  clearSidebarStorage();
   pi.dispose();
 });
 
