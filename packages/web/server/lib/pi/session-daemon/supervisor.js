@@ -10,7 +10,7 @@ import { resolvePiChamberDataDir } from '../../pichamber-data-dir.js';
 import { CrossProcessLockError, readSmallRegularFile, withCrossProcessLock } from '../../server/cross-process-lock.js';
 import { isRecordedProcess, readProcessStart } from '../../server/process-identity.js';
 import { resolveServerProfile } from '../../server/server-profile.js';
-import { maxUnixSocketPathBytes, resolvePiSessionDaemonPaths } from './daemon-paths.js';
+import { exceedsUnixSocketPathLimit, maxUnixSocketPathBytes, resolvePiSessionDaemonPaths } from './daemon-paths.js';
 import { requestSessionDaemon, SessionDaemonClientError, subscribeSessionDaemon } from './ipc-client.js';
 import { isId, isLocalSessionDaemonEndpoint, SESSION_DAEMON_PROTOCOL_VERSION as PROTOCOL_VERSION } from './ipc-protocol.js';
 import { createLauncherRecord, readProcessIdentityFor } from './launcher-record.js';
@@ -29,11 +29,16 @@ const PERMANENT_FAILURES = new Set(['MALFORMED_SESSION_JSONL', 'SESSION_JSONL_UN
 const STOP_FAILURES = new Set(['DAEMON_STOP_FAILED', 'DAEMON_STOP_TIMEOUT', 'DAEMON_OWNERSHIP_MISMATCH', 'DAEMON_PROFILE_IN_USE']);
 
 class PiSessionDaemonUnavailableError extends Error {
-  constructor(code = 'DAEMON_UNAVAILABLE') {
-    super('The Pi session daemon is unavailable.');
+  constructor(code = 'DAEMON_UNAVAILABLE', message = 'The Pi session daemon is unavailable.') {
+    super(message);
     this.code = code;
   }
 }
+
+const endpointTooLongError = (code, platform) => new PiSessionDaemonUnavailableError(
+  code,
+  `The Pi session daemon socket path exceeds the ${maxUnixSocketPathBytes(platform)}-byte Unix socket limit. Set a shorter XDG_RUNTIME_DIR or PICHAMBER_DATA_DIR.`,
+);
 
 const isUnreachable = (error) => error instanceof SessionDaemonClientError
   && (error.code === 'DAEMON_CONNECTION_REFUSED' || error.code === 'DAEMON_UNAVAILABLE');
@@ -137,6 +142,13 @@ export const createPiSessionDaemonSupervisor = ({
 } = {}) => {
   const paths = resolvePiSessionDaemonPaths({ env, dataDir, platform, profile, runtimeName, isLaunched: Boolean(launch) });
   if (!isLocalSessionDaemonEndpoint(paths.endpoint, platform)) throw new PiSessionDaemonUnavailableError('INVALID_DAEMON_ENDPOINT');
+  // A long data folder, XDG_RUNTIME_DIR, or endpoint override can push either
+  // `daemon.sock` or the slightly longer `open-url.sock` past the OS Unix
+  // socket address limit, where listen() fails with EINVAL/EADDRINUSE instead
+  // of a clear error. Refuse it up front with a stable code.
+  if (exceedsUnixSocketPathLimit(paths.endpoint, platform) || exceedsUnixSocketPathLimit(paths.openUrlSocket, platform)) {
+    throw endpointTooLongError(launch ? 'SANDBOX_ENDPOINT_TOO_LONG' : 'DAEMON_ENDPOINT_TOO_LONG', platform);
+  }
   const offlineMode = offline === true || isEnvFlagEnabled(env?.PICHAMBER_OFFLINE);
   const daemonOffline = offlineMode || isPiOfflineEnv(env?.PI_OFFLINE);
   const launcher = createLauncherRecord({ file: paths.launcherFile, profileKey: paths.profileKey, readProcessIdentity });
@@ -762,11 +774,5 @@ export const createSandboxedPiSessionDaemonSupervisor = async ({
       ],
     }),
   });
-  // A long data folder or XDG_RUNTIME_DIR can still push the socket path
-  // past the Unix socket address limit, and the daemon's listen would then
-  // fail with EINVAL, so refuse it up front with a stable code.
-  if (Buffer.byteLength(supervisor.paths.endpoint) > maxUnixSocketPathBytes(options.platform ?? process.platform)) {
-    throw new PiSessionDaemonUnavailableError('SANDBOX_ENDPOINT_TOO_LONG');
-  }
   return { ...supervisor, sandbox: { launcher: launcher.id, version: probe.version, identity } };
 };

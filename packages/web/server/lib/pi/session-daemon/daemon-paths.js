@@ -16,6 +16,16 @@ const getOwnerKey = () => {
   }
 };
 
+// sun_path holds 108 bytes on Linux and 104 on macOS, including the
+// terminating NUL.
+export const maxUnixSocketPathBytes = (platform) => (platform === 'darwin' ? 103 : 107);
+
+export const exceedsUnixSocketPathLimit = (socketPath, platform) => (
+  platform !== 'win32'
+  && typeof socketPath === 'string'
+  && Buffer.byteLength(socketPath) > maxUnixSocketPathBytes(platform)
+);
+
 const getWindowsOwnerKey = () => {
   try {
     return createHash('sha256').update(userInfo().username).digest('hex').slice(0, 16);
