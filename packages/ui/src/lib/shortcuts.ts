@@ -33,25 +33,31 @@ const MODIFIER_KEY_MAP: Record<string, ShortcutModifier> = {
 
 // Mac symbols where ⌘ shows; elsewhere every modifier is a word, so a
 // shortcut never mixes "Ctrl" with "⇧".
-const USE_MAC_SYMBOLS = isMacOS() && isDesktopShell();
-const DISPLAY_LABEL_MAP: Record<ShortcutModifier, string> = {
-  'mod': USE_MAC_SYMBOLS ? '⌘' : 'Ctrl',
-  'shift': USE_MAC_SYMBOLS ? '⇧' : 'Shift',
-  'alt': USE_MAC_SYMBOLS ? '⌥' : 'Alt',
-  'option': USE_MAC_SYMBOLS ? '⌥' : 'Alt',
-  'ctrl': USE_MAC_SYMBOLS ? '⌃' : 'Ctrl',
-};
+const isDesktopMac = (): boolean => isMacOS() && isDesktopShell();
+
+function displayLabelForModifier(modifier: ShortcutModifier): string {
+  const macSymbols = isDesktopMac();
+  switch (modifier) {
+    case 'mod': return macSymbols ? '⌘' : 'Ctrl';
+    case 'shift': return macSymbols ? '⇧' : 'Shift';
+    case 'alt':
+    case 'option': return macSymbols ? '⌥' : 'Alt';
+    case 'ctrl': return macSymbols ? '⌃' : 'Ctrl';
+  }
+}
 
 // Physical `event.key` values (lowercased) that satisfy each modifier while a
 // chord is being held. `mod` maps to the platform primary key; on web macOS it
 // accepts either Meta or Ctrl, matching eventMatchesShortcut.
-const MODIFIER_KEY_ALIASES: Record<ShortcutModifier, readonly string[]> = {
-  'mod': isMacOS() && isDesktopShell() ? ['meta'] : isMacOS() ? ['meta', 'control'] : ['control'],
-  'shift': ['shift'],
-  'alt': ['alt'],
-  'option': ['alt'],
-  'ctrl': ['control'],
-};
+function modifierKeyAliases(modifier: ShortcutModifier): readonly string[] {
+  switch (modifier) {
+    case 'mod': return isDesktopMac() ? ['meta'] : isMacOS() ? ['meta', 'control'] : ['control'];
+    case 'shift': return ['shift'];
+    case 'alt':
+    case 'option': return ['alt'];
+    case 'ctrl': return ['control'];
+  }
+}
 
 const KEY_LABEL_MAP: Record<string, string> = {
   'comma': ',',
@@ -117,16 +123,38 @@ function keyToShortcutToken(key: string): string {
   return SHIFTED_KEY_BASE_MAP[lowered] ?? lowered;
 }
 
-type KeyPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>;
+type KeyPress = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'> & { code?: string };
+
+/**
+ * Resolves the physical letter/digit when Alt/Option substitutes a symbol (for
+ * example Option+J producing "∆" on macOS) so recording and matching agree.
+ */
+function resolveEventKey(event: Pick<KeyPress, 'key' | 'altKey' | 'code'>): string {
+  if (event.altKey && typeof event.code === 'string') {
+    if (event.code.startsWith('Key') && event.code.length === 4) {
+      return event.code.slice(3).toLowerCase();
+    }
+    if (event.code.startsWith('Digit') && event.code.length === 6) {
+      return event.code.slice(5);
+    }
+  }
+  return event.key;
+}
 
 /**
  * The combo a key press makes, for a field that records one. Null while only
  * modifiers are held, unless modifiers alone will do (a chord's prefix), and
  * for Tab, which must keep moving the focus out of the field.
+ *
+ * On macOS Desktop, Command (`metaKey`) records as `mod` and Control (`ctrlKey`)
+ * records distinctly as `ctrl`, so Control+Tab / Control+[ round-trip cleanly
+ * instead of becoming ⌘+Tab / ⌘+[.
  */
 export function comboFromKeyEvent(event: KeyPress, { modifiersAlone = false } = {}): ShortcutCombo | null {
+  const desktopMac = isDesktopMac();
   const modifiers = [
-    (event.metaKey || event.ctrlKey) && 'mod',
+    (desktopMac ? event.metaKey : (event.metaKey || event.ctrlKey)) && 'mod',
+    desktopMac && event.ctrlKey && 'ctrl',
     event.shiftKey && 'shift',
     event.altKey && 'alt',
   ].filter((modifier) => modifier !== false);
@@ -134,7 +162,7 @@ export function comboFromKeyEvent(event: KeyPress, { modifiersAlone = false } = 
   if (['shift', 'control', 'alt', 'meta'].includes(key)) {
     return modifiersAlone && modifiers.length > 0 ? normalizeCombo(modifiers.join('+')) : null;
   }
-  const token = keyToShortcutToken(event.key);
+  const token = keyToShortcutToken(resolveEventKey(event));
   if (!token || (key === 'tab' && !modifiers.some((modifier) => modifier !== 'shift'))) return null;
   return normalizeCombo([...modifiers, token].join('+'));
 }
@@ -375,7 +403,7 @@ export function formatShortcutForDisplay(combo: ShortcutCombo): string {
 
   for (const modifier of MODIFIER_PRIORITY) {
     if (parsed.modifiers.has(modifier)) {
-      parts.push(DISPLAY_LABEL_MAP[modifier]);
+      parts.push(displayLabelForModifier(modifier));
     }
   }
 
@@ -411,10 +439,6 @@ export function getEffectiveShortcutCombo(
     }
 
     const normalized = normalizeCombo(override);
-    if (normalized === UNASSIGNED_SHORTCUT) {
-      return UNASSIGNED_SHORTCUT;
-    }
-
     if (isValidShortcutCombo(normalized)) {
       return normalized;
     }
@@ -423,17 +447,47 @@ export function getEffectiveShortcutCombo(
   return action.defaultCombo;
 }
 
+function canonicalConflictCombo(combo: ShortcutCombo): ShortcutCombo {
+  const trimmed = combo.trim();
+  if (!trimmed || isUnassignedShortcut(trimmed)) return '';
+  const normalized = normalizeCombo(trimmed);
+  if (!normalized || isUnassignedShortcut(normalized)) return '';
+  if (isDesktopMac()) return normalized;
+  const parsed = parseShortcut(normalized);
+  const modifiers = new Set<ShortcutModifier>();
+  for (const modifier of parsed.modifiers) {
+    modifiers.add(modifier === 'ctrl' ? 'mod' : modifier);
+  }
+  const ordered = MODIFIER_PRIORITY.filter((modifier) => modifiers.has(modifier));
+  return [...ordered, parsed.key].filter(Boolean).join('+');
+}
+
+/**
+ * True when two assigned shortcuts trigger on the same keys on the current
+ * runtime. On Windows/Linux (and web macOS) `ctrl` and `mod` overlap, while
+ * on macOS Desktop `⌘` (`mod`) and `⌃` (`ctrl`) are distinct keys.
+ */
+export function combosConflict(left: ShortcutCombo, right: ShortcutCombo): boolean {
+  const a = canonicalConflictCombo(left);
+  const b = canonicalConflictCombo(right);
+  return a !== '' && a === b;
+}
+
 export function isRiskyBrowserShortcut(combo: ShortcutCombo): boolean {
   if (isUnassignedShortcut(combo)) {
     return false;
   }
 
   const parsed = parseShortcut(combo);
+  const key = parsed.key.toLowerCase();
+  if (key === 'tab' && !parsed.modifiers.has('alt') && (parsed.modifiers.has('ctrl') || parsed.modifiers.has('mod'))) {
+    return true;
+  }
+
   if (!parsed.modifiers.has('mod')) {
     return false;
   }
 
-  const key = parsed.key.toLowerCase();
   const dangerousPrimary = new Set(['w', 't', 'r', 'p', 's', 'f', 'l', 'n']);
   return dangerousPrimary.has(key) && !parsed.modifiers.has('shift') && !parsed.modifiers.has('alt');
 }
@@ -480,16 +534,7 @@ export function eventMatchesShortcut(
     return false;
   }
 
-  let eventKeyRaw = event.key;
-  if (event.altKey) {
-    if (event.code.startsWith('Key') && event.code.length === 4) {
-      eventKeyRaw = event.code.slice(3).toLowerCase();
-    } else if (event.code.startsWith('Digit') && event.code.length === 6) {
-      eventKeyRaw = event.code.slice(5);
-    }
-  }
-
-  const eventKey = keyToShortcutToken(eventKeyRaw);
+  const eventKey = keyToShortcutToken(resolveEventKey(event));
   const expectedKey = keyToShortcutToken(parsed.key);
 
   return eventKey === expectedKey;
@@ -545,7 +590,7 @@ export function isShortcutPrefixHeld(prefixCombo: ShortcutCombo, heldKeys: Reado
   const parsed = parseShortcut(prefixCombo);
 
   for (const modifier of parsed.modifiers) {
-    const aliases = MODIFIER_KEY_ALIASES[modifier];
+    const aliases = modifierKeyAliases(modifier);
     if (!aliases.some((alias) => heldKeys.has(alias))) {
       return false;
     }
