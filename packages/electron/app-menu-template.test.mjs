@@ -38,14 +38,18 @@ test('customizable renderer shortcuts register as hint-only so menu accelerators
 
   for (const isMac of [false, true]) {
     const { items, dispatched } = makeMenu(isMac);
-    for (const [label, accelerator] of customizableHints) {
+    const expected = new Map([
+      ...customizableHints,
+      ...(isMac ? [] : [['Previous Session', 'Alt+Up'], ['Next Session', 'Alt+Down']]),
+    ]);
+    for (const [label, accelerator] of expected) {
       const item = items.find((entry) => entry.label === label);
       assert.ok(item, `expected menu item "${label}" (isMac=${isMac})`);
       assert.equal(item.accelerator, accelerator, `expected hint "${accelerator}" on "${label}"`);
       assert.equal(item.registerAccelerator, false, `expected registerAccelerator=false on "${label}" (isMac=${isMac})`);
       item.click();
     }
-    assert.equal(dispatched.length, customizableHints.size);
+    assert.equal(dispatched.length, expected.size);
   }
 });
 
@@ -55,8 +59,6 @@ test('non-customizable native accelerators stay active and Go Back/Forward do no
   for (const [label, accelerator] of [
     ['New Window', 'CmdOrCtrl+Shift+Alt+N'],
     ['Toggle Developer Tools', 'CmdOrCtrl+Alt+I'],
-    ['Previous Session', 'Alt+Up'],
-    ['Next Session', 'Alt+Down'],
     ['Previous Project', 'Ctrl+Alt+Up'],
     ['Next Project', 'Ctrl+Alt+Down'],
     ['Show Diagnostics', 'CmdOrCtrl+Shift+L'],
