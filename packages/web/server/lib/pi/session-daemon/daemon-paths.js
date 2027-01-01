@@ -1,20 +1,6 @@
 import { createHash } from 'node:crypto';
-import { tmpdir, userInfo } from 'node:os';
-import { join, posix, resolve } from 'node:path';
-
-// sun_path holds 108 bytes on Linux and 104 on macOS, including the
-// terminating NUL.
-export const maxUnixSocketPathBytes = (platform) => (platform === 'darwin' ? 103 : 107);
-
-const getOwnerKey = () => {
-  try {
-    const info = userInfo();
-    const identity = typeof info.uid === 'number' && info.uid >= 0 ? String(info.uid) : info.username;
-    return createHash('sha256').update(identity || 'owner').digest('hex').slice(0, 16);
-  } catch {
-    return 'owner';
-  }
-};
+import { userInfo } from 'node:os';
+import { join, resolve } from 'node:path';
 
 // sun_path holds 108 bytes on Linux and 104 on macOS, including the
 // terminating NUL.
@@ -32,13 +18,6 @@ const getWindowsOwnerKey = () => {
   } catch {
     return 'owner';
   }
-};
-
-const resolveShortPosixRuntimeDir = (preferredRuntimeDir) => {
-  const osTmp = tmpdir();
-  const base = !osTmp.includes('\\') && Buffer.byteLength(osTmp) <= 32 ? osTmp : '/tmp';
-  const hash = createHash('sha256').update(`${preferredRuntimeDir}\0${getOwnerKey()}`).digest('hex').slice(0, 16);
-  return posix.join(base, `pc-${hash}`);
 };
 
 /**
@@ -65,23 +44,9 @@ export const resolvePiSessionDaemonPaths = ({ env, dataDir, platform, profile: {
   const profileDir = join(piDataDir, 'daemons', profileKey);
   const serverDir = isLaunched ? join(piDataDir, 'launchers', profileKey) : profileDir;
   const userRuntimeDir = setting('XDG_RUNTIME_DIR');
-  const preferredRuntimeDir = userRuntimeDir
+  const runtimeDir = userRuntimeDir
     ? join(resolve(userRuntimeDir), 'pichamber', 'pi-daemons', runtimeName)
     : join(dataDir, 'runtime', 'pi-daemons', runtimeName);
-  // On POSIX, Unix domain sockets fail with EINVAL/EADDRINUSE when `sun_path`
-  // exceeds 107 bytes on Linux (103 on macOS). Main daemons fall back to a
-  // deterministic short hashed directory under `/tmp` so deep `XDG_RUNTIME_DIR`
-  // or `PICHAMBER_DATA_DIR` paths still boot cleanly. Sandbox daemons keep the
-  // configured path so `supervisor.js` can enforce `SANDBOX_ENDPOINT_TOO_LONG`
-  // inside their explicit sandbox grant boundary.
-  const longestPreferredSocket = isWindows ? '' : join(preferredRuntimeDir, 'open-url.sock');
-  const needsShortPosixRuntime = !isWindows
-    && !isLaunched
-    && Buffer.byteLength(longestPreferredSocket) > maxUnixSocketPathBytes(platform);
-  const runtimeDir = needsShortPosixRuntime
-    ? resolveShortPosixRuntimeDir(preferredRuntimeDir)
-    : preferredRuntimeDir;
-  const joinSocket = needsShortPosixRuntime ? posix.join : join;
   const agentDir = setting('PICHAMBER_PI_AGENT_DIR');
   return {
     // An endpoint set by the environment is shared between profiles, each
@@ -89,7 +54,7 @@ export const resolvePiSessionDaemonPaths = ({ env, dataDir, platform, profile: {
     // daemon it cannot sign in to and identify as its own.
     endpoint: setting('PICHAMBER_PI_SESSION_DAEMON_ENDPOINT') || (isWindows
       ? `\\\\.\\pipe\\pichamber-pi-session-daemon-${getWindowsOwnerKey()}-${profileKey}`
-      : joinSocket(runtimeDir, 'daemon.sock')),
+      : join(runtimeDir, 'daemon.sock')),
     agentDir: agentDir ? resolve(agentDir) : undefined,
     piDataDir,
     profileDir,
@@ -99,7 +64,7 @@ export const resolvePiSessionDaemonPaths = ({ env, dataDir, platform, profile: {
     ...(isLaunched ? { launcherFile: join(serverDir, 'launcher.json') } : {}),
     // Open request intake socket (lib/open-url). The server binds it; the
     // daemon points `$BROWSER` children at it. Unused on Windows.
-    openUrlSocket: isWindows ? undefined : joinSocket(runtimeDir, 'open-url.sock'),
+    openUrlSocket: isWindows ? undefined : join(runtimeDir, 'open-url.sock'),
     stateFile: join(profileDir, 'daemon-state.json'),
     logFile: join(dataDir, 'logs', `pi-daemon-${profileKey}.log`),
     profileKey,
