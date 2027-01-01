@@ -10,9 +10,17 @@ export const UNASSIGNED_SHORTCUT: ShortcutCombo = '__unassigned__';
 interface ShortcutAction {
   id: string;
   defaultCombo: ShortcutCombo;
+  /** Default used outside Electron Desktop (for example leaving `Ctrl+Tab` unassigned on Web). */
+  webDefaultCombo?: ShortcutCombo;
   label: string;
   description?: string;
   customizable?: boolean;
+}
+
+function getDefaultShortcutCombo(action: ShortcutAction): ShortcutCombo {
+  return !isDesktopShell() && action.webDefaultCombo !== undefined
+    ? action.webDefaultCombo
+    : action.defaultCombo;
 }
 
 interface ParsedShortcut {
@@ -242,6 +250,22 @@ const SHORTCUT_ACTIONS: ReadonlyArray<ShortcutAction> = [
     customizable: true,
   },
   {
+    id: 'recent_session_next',
+    defaultCombo: 'ctrl+tab',
+    webDefaultCombo: UNASSIGNED_SHORTCUT,
+    label: 'Next recent session',
+    description: 'Switch to the next recent session (MRU)',
+    customizable: true,
+  },
+  {
+    id: 'recent_session_previous',
+    defaultCombo: 'ctrl+shift+tab',
+    webDefaultCombo: UNASSIGNED_SHORTCUT,
+    label: 'Previous recent session',
+    description: 'Switch to the previous recent session (MRU)',
+    customizable: true,
+  },
+  {
     id: 'cycle_session_folder',
     defaultCombo: 'mod+shift+f',
     label: 'Cycle session folder',
@@ -461,7 +485,40 @@ export function getEffectiveShortcutCombo(
     }
   }
 
-  return action.defaultCombo;
+  const fallback = getDefaultShortcutCombo(action);
+  return isUnassignedShortcut(fallback) ? '' : fallback;
+}
+
+/**
+ * Physical `event.key` values (lowercased) for the hold modifiers of `combo`,
+ * excluding `shift` so users can toggle Shift mid-walk (`Ctrl+Tab` <-> `Ctrl+Shift+Tab`)
+ * without prematurely committing the selection.
+ */
+export function getShortcutHoldModifiers(combo: ShortcutCombo): ReadonlySet<string> {
+  const keys = new Set<string>();
+  if (!combo.trim() || isUnassignedShortcut(combo)) {
+    return keys;
+  }
+  const parsed = parseShortcut(combo);
+  const desktopMac = isMacOS() && isDesktopShell();
+  const mac = isMacOS();
+  for (const modifier of parsed.modifiers) {
+    if (modifier === 'shift') continue;
+    if (modifier === 'ctrl') {
+      keys.add('control');
+    } else if (modifier === 'alt' || modifier === 'option') {
+      keys.add('alt');
+    } else if (modifier === 'mod') {
+      if (desktopMac) keys.add('meta');
+      else if (mac) {
+        keys.add('meta');
+        keys.add('control');
+      } else {
+        keys.add('control');
+      }
+    }
+  }
+  return keys;
 }
 
 function canonicalConflictCombo(combo: ShortcutCombo): ShortcutCombo {
@@ -540,7 +597,7 @@ export function eventMatchesShortcut(
   event: KeyboardEvent | React.KeyboardEvent,
   shortcut: ShortcutAction | ShortcutCombo
 ): boolean {
-  const combo = typeof shortcut === 'string' ? shortcut : shortcut.defaultCombo;
+  const combo = typeof shortcut === 'string' ? shortcut : getDefaultShortcutCombo(shortcut);
   if (!combo.trim() || isUnassignedShortcut(combo)) {
     return false;
   }
@@ -594,7 +651,7 @@ export function getEffectiveShortcutPrefix(
     }
   }
 
-  return action.defaultCombo;
+  return getDefaultShortcutCombo(action);
 }
 
 /**

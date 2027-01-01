@@ -13,6 +13,13 @@ import { addSelectionToChat } from '@/lib/addSelectionToChat';
 import { canUseElectronDesktopIPC } from '@/lib/desktop';
 import { cycleDraftFolder, cycleSessionFolder } from '@/lib/folderCycle';
 import { cycleSidebarSession, shouldYieldSessionStepKey } from '@/lib/sessionCycle';
+import {
+  commitRecentSessionWalk,
+  handleRecentSessionKeyUp,
+  recordSessionVisit,
+  shouldYieldRecentSessionKey,
+  stepRecentSession,
+} from '@/lib/sessionMru';
 import { triggerPromptText } from '@/lib/pi/command-triggers';
 import {
   eventMatchesShortcut,
@@ -105,6 +112,16 @@ const ACTIONS: ReadonlyArray<readonly [actionId: string, run: (event: KeyboardEv
   ['focus_input', () => void focusChatInput()],
   ['previous_session', (event) => (shouldYieldSessionStepKey(event) ? false : cycleSidebarSession(-1))],
   ['next_session', (event) => (shouldYieldSessionStepKey(event) ? false : cycleSidebarSession(1))],
+  ['recent_session_next', (event) => (
+    shouldYieldRecentSessionKey(event)
+      ? false
+      : stepRecentSession(1, getEffectiveShortcutCombo('recent_session_next', useUIStore.getState().shortcutOverrides))
+  )],
+  ['recent_session_previous', (event) => (
+    shouldYieldRecentSessionKey(event)
+      ? false
+      : stepRecentSession(-1, getEffectiveShortcutCombo('recent_session_previous', useUIStore.getState().shortcutOverrides))
+  )],
   ['cycle_session_folder', () => cycleSessionFolder()],
   ['cycle_draft_folder', () => cycleDraftFolder()],
   ['open_right_sidebar', () => {
@@ -153,6 +170,14 @@ export const useKeyboardShortcuts = () => {
     /** Keys that are down: a rail prefix can include a plain key. */
     const heldKeys = new Set<string>();
     let escapeTimer: ReturnType<typeof setTimeout> | undefined;
+
+    recordSessionVisit(useSessionUIStore.getState().currentSessionId);
+    let lastTrackedSessionId = useSessionUIStore.getState().currentSessionId;
+    const unsubscribeMru = useSessionUIStore.subscribe((state) => {
+      if (state.currentSessionId === lastTrackedSessionId) return;
+      lastTrackedSessionId = state.currentSessionId;
+      recordSessionVisit(state.currentSessionId);
+    });
 
     const forgetEscape = () => {
       clearTimeout(escapeTimer);
@@ -226,19 +251,32 @@ export const useKeyboardShortcuts = () => {
         runCommandTrigger(event);
       }
     };
-    const handleKeyUp = (event: KeyboardEvent) => heldKeys.delete(event.key.toLowerCase());
-    const handleBlur = () => heldKeys.clear();
+    const handleKeyUp = (event: KeyboardEvent) => {
+      heldKeys.delete(event.key.toLowerCase());
+      handleRecentSessionKeyUp(event);
+    };
+    const handleBlur = () => {
+      heldKeys.clear();
+      commitRecentSessionWalk();
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') commitRecentSessionWalk();
+    };
 
     window.addEventListener('keydown', handleCapture, true);
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp, true);
     window.addEventListener('blur', handleBlur);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       forgetEscape();
+      commitRecentSessionWalk();
+      unsubscribeMru();
       window.removeEventListener('keydown', handleCapture, true);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp, true);
       window.removeEventListener('blur', handleBlur);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 };
