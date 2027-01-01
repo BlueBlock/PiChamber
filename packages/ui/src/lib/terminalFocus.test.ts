@@ -29,10 +29,10 @@ describe('keepsEscape', () => {
       isConnected = true;
       dataset = { terminalOwner: 'main' };
       ownerDocument: { querySelector: (selector: string) => unknown } | null = null;
-      constructor(private readonly inside: string, openMenu = false) {
-        if (openMenu) {
+      constructor(private readonly inside: string, openSelector?: string) {
+        if (openSelector) {
           this.ownerDocument = {
-            querySelector: (selector: string) => (selector.includes('dropdown-menu-content') ? {} : null),
+            querySelector: (selector: string) => (selector.includes(openSelector) ? {} : null),
           };
         }
       }
@@ -42,15 +42,18 @@ describe('keepsEscape', () => {
     }
     Object.defineProperty(globalThis, 'Element', { configurable: true, value: TestElement });
     try {
-      const at = (selector: string, openMenu = false) => new TestElement(selector, openMenu) as unknown as Element;
+      const at = (selector: string, openSelector?: string) => new TestElement(selector, openSelector) as unknown as Element;
       expect(keepsEscape(at('[data-terminal-owner]'), 'default')).toBe(true);
       expect(keepsEscape(at('.cm-editor'), 'vim')).toBe(true);
       expect(keepsEscape(at('.cm-editor'), 'default')).toBe(false);
       expect(keepsEscape(at('.panel-header'), 'vim')).toBe(false);
       expect(keepsEscape(at('[role="menu"]'), 'default')).toBe(true);
       expect(keepsEscape(at('[data-slot="dropdown-menu-content"]'), 'default')).toBe(true);
+      expect(keepsEscape(at('[data-slot="dropdown-menu-sub-content"]'), 'default')).toBe(true);
       expect(keepsEscape(at('[data-slot="dialog-content"]'), 'default')).toBe(true);
-      expect(keepsEscape(at('.panel-header', true), 'default')).toBe(true);
+      expect(keepsEscape(at('[data-slot="dialog-overlay"]'), 'default')).toBe(true);
+      expect(keepsEscape(at('.panel-header', 'dropdown-menu-content'), 'default')).toBe(true);
+      expect(keepsEscape(at('.panel-header', 'dialog-content'), 'default')).toBe(true);
       expect(keepsEscape(null, 'vim')).toBe(false);
     } finally {
       Object.defineProperty(globalThis, 'Element', { configurable: true, value: originalElement });
