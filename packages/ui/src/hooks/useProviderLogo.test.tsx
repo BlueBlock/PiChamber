@@ -13,6 +13,7 @@ holdWaitsFrom(100);
 switchRuntimeEndpoint({ apiBaseUrl: 'https://pi.test', runtimeKey: 'logo-init' });
 
 let systemInfoState: 'online' | 'offline' | 'down' = 'online';
+let modelsDevState: 'ok' | 'down' = 'ok';
 let systemInfoCalls = 0;
 let runtimeCounter = 0;
 
@@ -24,6 +25,7 @@ setGlobal('fetch', async (input: string | URL) => {
     return Response.json({ pichamberVersion: '1.1.4', offlineMode: systemInfoState === 'offline' });
   }
   if (url.hostname === 'models.dev' && url.pathname === '/api.json') {
+    if (modelsDevState === 'down') return new Response(null, { status: 503 });
     return Response.json({
       groq: { id: 'groq', models: { 'llama-3.3-70b': { id: 'llama-3.3-70b', name: 'Llama 3.3 70B' } } },
     });
@@ -33,6 +35,7 @@ setGlobal('fetch', async (input: string | URL) => {
 
 beforeEach(() => {
   systemInfoState = 'online';
+  modelsDevState = 'ok';
   systemInfoCalls = 0;
   setLocalProviderLogoForTests('anthropic', '/assets/provider-logos/anthropic.svg');
   useConfigStore.getState().invalidateModelMetadataCache();
@@ -141,6 +144,15 @@ describe('ProviderLogo & useProviderLogo offline behavior', () => {
     expect(marks).toHaveLength(2);
     expect(marks.map((el) => el.getAttribute('data-provider-mark'))).toEqual(['D', 'I']);
     await page.unmount();
+
+    // When models.dev metadata fails to load, stay fail-closed on fallback marks.
+    modelsDevState = 'down';
+    useConfigStore.getState().invalidateModelMetadataCache();
+    const downPage = await mount(<ProviderLogo providerId="groq" className="size-3.5 shrink-0" />);
+    await settle();
+    expect(downPage.select('img')).toHaveLength(0);
+    expect(downPage.select('[data-provider-logo="mark"]')[0]?.getAttribute('data-provider-mark')).toBe('G');
+    await downPage.unmount();
   });
 
   test('ModelDetails omits the empty facts list when models.dev metadata is absent', async () => {

@@ -155,7 +155,7 @@ export function useProviderLogo(providerId: string | null | undefined): UseProvi
     // provider names are never leaked in outbound `models.dev/logos/*` requests.
     if (wantsRemote && offlineMode === false && catalogResolvedId) {
         return {
-            src: `https://models.dev/logos/${catalogResolvedId}.svg`,
+            src: `https://models.dev/logos/${encodeURIComponent(catalogResolvedId)}.svg`,
             onError: handleError,
             hasLogo: true,
         };
