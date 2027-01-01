@@ -139,6 +139,16 @@ describe('sessionMru', () => {
     // An unrelated external visit cancels the walk and promotes 'b' to the top.
     recordSessionVisit('b');
     expect(listRecentCandidateSessions(undefined, NOW)[0]?.id).toBe('b');
+
+    // Navigating to a draft (null) mid-walk commits the landed session and clears the walk.
+    useSessionUIStore.setState({ currentSessionId: 'b', currentSessionDirectory: '/work/alpha' });
+    expect(stepRecentSession(1, 'ctrl+tab', { now: NOW })).toBe(true);
+    expect(current()).toBe('c');
+    recordSessionVisit(null);
+    useSessionUIStore.setState({ currentSessionId: null, currentSessionDirectory: null });
+    expect(stepRecentSession(1, 'ctrl+tab', { now: NOW })).toBe(true);
+    expect(current()).toBe('c');
+    commitRecentSessionWalk();
   });
 
   test('shouldYieldRecentSessionKey yields to terminal, dialogs, overlays, and defaultPrevented, but works in composer', () => {

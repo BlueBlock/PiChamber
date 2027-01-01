@@ -49,7 +49,10 @@ export function recordSessionVisit(
   sessionId: string | null | undefined,
   runtimeKey = getRuntimeKey(),
 ): void {
-  if (!sessionId) return;
+  if (!sessionId) {
+    commitRecentSessionWalk();
+    return;
+  }
   if (activeWalk) {
     if (activeWalk.runtimeKey === runtimeKey && activeWalk.expectedSessionId === sessionId) {
       return;
