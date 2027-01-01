@@ -144,16 +144,36 @@ describe('comboFromKeyEvent & cross-platform round-trip', () => {
     });
   });
 
-  test('Windows/Linux folds Ctrl into mod and still allows Ctrl+Shift+Tab while ignoring bare Tab', () => {
+  test('Windows/Linux folds Ctrl into mod for normal keys, keeps Ctrl+Tab literal for cross-OS sync, and ignores bare Tab', () => {
     withPlatform({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', electron: true }, () => {
+      const ctrlP = keyEvent('p', { ctrl: true, code: 'KeyP' });
+      expect(comboFromKeyEvent(ctrlP)).toBe('mod+p');
+
       const ctrlShiftTab = keyEvent('Tab', { ctrl: true, shift: true, code: 'Tab' });
       const combo = comboFromKeyEvent(ctrlShiftTab);
-      expect(combo).toBe('mod+shift+tab');
+      expect(combo).toBe('ctrl+shift+tab');
       expect(formatShortcutForDisplay(combo!)).toBe('Ctrl + Shift + Tab');
       expect(eventMatchesShortcut(ctrlShiftTab, combo!)).toBe(true);
+      expect(combosConflict(combo!, 'mod+shift+tab')).toBe(true);
       expect(comboFromKeyEvent(keyEvent('Tab', {}))).toBeNull();
       expect(comboFromKeyEvent(keyEvent('Tab', { shift: true }))).toBeNull();
     });
+
+    withPlatform({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', electron: true }, () => {
+      expect(formatShortcutForDisplay('ctrl+shift+tab')).toBe('⌃ + ⇧ + Tab');
+      expect(eventMatchesShortcut(keyEvent('Tab', { ctrl: true, shift: true, code: 'Tab' }), 'ctrl+shift+tab')).toBe(true);
+      expect(eventMatchesShortcut(keyEvent('Tab', { meta: true, shift: true, code: 'Tab' }), 'ctrl+shift+tab')).toBe(false);
+    });
+  });
+
+  test('empty and unassigned shortcuts never match events or prefixes', () => {
+    for (const empty of ['', '   ', UNASSIGNED_SHORTCUT]) {
+      expect(eventMatchesShortcut(keyEvent(''), empty)).toBe(false);
+      expect(eventMatchesShortcut(keyEvent('p', { ctrl: true }), empty)).toBe(false);
+      expect(isShortcutPrefixHeld(empty, new Set(['control']))).toBe(false);
+      expect(eventMatchesShortcutPrefix(keydown('1', { ctrl: true }), empty)).toBe(false);
+      expect(isRiskyBrowserShortcut(empty)).toBe(false);
+    }
   });
 });
 

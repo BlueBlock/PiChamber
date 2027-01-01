@@ -152,13 +152,16 @@ function resolveEventKey(event: Pick<KeyPress, 'key' | 'altKey' | 'code'>): stri
  */
 export function comboFromKeyEvent(event: KeyPress, { modifiersAlone = false } = {}): ShortcutCombo | null {
   const desktopMac = isDesktopMac();
+  const key = event.key.toLowerCase();
+  // Keep Ctrl distinct from Mod on macOS Desktop, and for Ctrl+Tab everywhere
+  // so a Windows/Linux binding does not sync to macOS Desktop as OS-reserved Cmd+Tab.
+  const keepCtrlDistinct = desktopMac || (key === 'tab' && event.ctrlKey && !event.metaKey);
   const modifiers = [
-    (desktopMac ? event.metaKey : (event.metaKey || event.ctrlKey)) && 'mod',
-    desktopMac && event.ctrlKey && 'ctrl',
+    (keepCtrlDistinct ? event.metaKey : (event.metaKey || event.ctrlKey)) && 'mod',
+    keepCtrlDistinct && event.ctrlKey && 'ctrl',
     event.shiftKey && 'shift',
     event.altKey && 'alt',
   ].filter((modifier) => modifier !== false);
-  const key = event.key.toLowerCase();
   if (['shift', 'control', 'alt', 'meta'].includes(key)) {
     return modifiersAlone && modifiers.length > 0 ? normalizeCombo(modifiers.join('+')) : null;
   }
@@ -474,7 +477,7 @@ export function combosConflict(left: ShortcutCombo, right: ShortcutCombo): boole
 }
 
 export function isRiskyBrowserShortcut(combo: ShortcutCombo): boolean {
-  if (isUnassignedShortcut(combo)) {
+  if (!combo.trim() || isUnassignedShortcut(combo)) {
     return false;
   }
 
@@ -524,11 +527,14 @@ export function eventMatchesShortcut(
   shortcut: ShortcutAction | ShortcutCombo
 ): boolean {
   const combo = typeof shortcut === 'string' ? shortcut : shortcut.defaultCombo;
-  if (isUnassignedShortcut(combo)) {
+  if (!combo.trim() || isUnassignedShortcut(combo)) {
     return false;
   }
 
   const parsed = parseShortcut(combo);
+  if (!parsed.key) {
+    return false;
+  }
 
   if (!eventMatchesParsedModifiers(event, parsed)) {
     return false;
@@ -583,11 +589,14 @@ export function getEffectiveShortcutPrefix(
  * least one alias must be held.
  */
 export function isShortcutPrefixHeld(prefixCombo: ShortcutCombo, heldKeys: ReadonlySet<string>): boolean {
-  if (isUnassignedShortcut(prefixCombo)) {
+  if (!prefixCombo.trim() || isUnassignedShortcut(prefixCombo)) {
     return false;
   }
 
   const parsed = parseShortcut(prefixCombo);
+  if (parsed.modifiers.size === 0 && !parsed.key) {
+    return false;
+  }
 
   for (const modifier of parsed.modifiers) {
     const aliases = modifierKeyAliases(modifier);
@@ -614,11 +623,14 @@ export function eventMatchesShortcutPrefix(
   prefixCombo: ShortcutCombo,
   heldKeys?: ReadonlySet<string>,
 ): boolean {
-  if (isUnassignedShortcut(prefixCombo)) {
+  if (!prefixCombo.trim() || isUnassignedShortcut(prefixCombo)) {
     return false;
   }
 
   const parsed = parseShortcut(prefixCombo);
+  if (parsed.modifiers.size === 0 && !parsed.key) {
+    return false;
+  }
 
   if (!eventMatchesParsedModifiers(event, parsed)) {
     return false;

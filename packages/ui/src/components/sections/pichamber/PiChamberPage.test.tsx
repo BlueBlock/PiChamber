@@ -522,6 +522,15 @@ describe('Shortcuts', () => {
     expect([overrides(), field('Focus input').value]).toEqual([{ focus_input: '__unassigned__' }, 'Unassigned']);
     await inRow('Focus input', 'Reset');
     expect([overrides(), field('Focus input').value]).toEqual([{}, usual]);
+
+    const usualPrefix = field('Switch context panel surface').value;
+    await inRow('Switch context panel surface', 'Clear');
+    expect([overrides(), field('Switch context panel surface').value]).toEqual([
+      { switch_context_surface: '__unassigned__' },
+      'Unassigned',
+    ]);
+    await inRow('Switch context panel surface', 'Reset');
+    expect([overrides(), field('Switch context panel surface').value]).toEqual([{}, usualPrefix]);
   });
 
   test('browser-conflict warning warns on Ctrl+Tab in web and stays hidden in Desktop Electron', async () => {
