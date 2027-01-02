@@ -2,11 +2,14 @@ import React from 'react';
 
 import { Icon } from '@/components/icon/Icon';
 import type { IconName } from '@/components/icon/icons';
+import { showingRailPanel, useRailPanels } from '@/components/extensions/railPanels';
+import { runSessionCommand } from '@/components/extensions/runCommand';
 import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
 import { useOpenContextEditorFile } from '@/components/layout/context-panel/useOpenContextEditorFile';
 import { openDraftMiniChat } from '@/components/session/openMiniChat';
 import { useSessionPlaces } from '@/components/session/sidebar/hooks/useSessionPlaces';
 import { useOrderedSessions } from '@/components/session/sidebar/hooks/useSwitcherItems';
+import { toast } from '@/components/ui';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { KeyHints } from '@/components/ui/KeyHints';
@@ -27,9 +30,11 @@ import { sessionEvents } from '@/lib/sessionEvents';
 import { getSettingsNavIcon, SETTINGS_PAGE_METADATA } from '@/lib/settings/metadata';
 import { formatShortcutForDisplay, getEffectiveShortcutCombo } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
+import { useCommandCatalog } from '@/stores/useCommandCatalogStore';
 import { useGitStore } from '@/stores/useGitStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
-import { useUIStore } from '@/stores/useUIStore';
+import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
+import { useInputStore } from '@/sync/input-store';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 
 interface PaletteRow {
@@ -75,6 +80,7 @@ const useCommandRows = (directory: string): PaletteRow[] => React.useMemo(() => 
     command('toggle-sidebar', 'Toggle sidebar', 'layout-left', ui.toggleSidebar, 'toggle_sidebar'),
     ...(directory ? [
       command('toggle-terminal', 'Toggle terminal', 'terminal-box', () => ui.openContextSurface(directory, 'terminal'), 'toggle_terminal'),
+      command('open-extensions', 'Open extensions', 'plug-2', () => ui.openContextSurface(directory, 'extensions')),
       command('context-usage', 'Show context usage', 'pie-chart', () => ui.openContextOverview(directory)),
     ] : []),
     command('open-settings', 'Open settings…', 'settings-3', () => ui.setSettingsDialogOpen(true), 'open_settings'),
@@ -127,6 +133,62 @@ const useFolderRows = (): PaletteRow[] => {
   }), [projects]);
 };
 
+const useExtensionPanelRows = (directory: string, isMobile: boolean): PaletteRow[] => {
+  const sessionId = useSessionUIStore((state) => state.currentSessionId);
+  const directoryKey = normalizeContextPanelDirectoryKey(directory);
+  const panelState = useUIStore((state) => (directoryKey ? state.contextPanelByDirectory[directoryKey] : undefined));
+  const railOrder = useUIStore((state) => state.contextRailOrder);
+  const railHidden = useUIStore((state) => state.contextRailHidden);
+  const railPanels = useRailPanels(sessionId, railOrder, railHidden, showingRailPanel(panelState));
+
+  return React.useMemo(() => {
+    if (isMobile || !directoryKey) return [];
+    const onRailIds = new Set(railPanels.rail.map((panel) => panel.railId));
+    return [...railPanels.rail, ...railPanels.overflow]
+      .filter((panel) => !panel.absent)
+      .map((panel): PaletteRow => ({
+        id: `panel:${panel.railId}`,
+        title: panel.label,
+        icon: <Icon name={panel.icon} />,
+        searchText: `${panel.label} ${panel.badge ?? ''} ${panel.description}`.trim(),
+        detail: panel.badge ?? (onRailIds.has(panel.railId) ? undefined : 'Overflow'),
+        run: () => useUIStore.getState().openContextRailPanel(directoryKey, panel.railId, panel.label, { toggle: false }),
+      }));
+  }, [directoryKey, isMobile, railPanels]);
+};
+
+const useExtensionCommandRows = (directory: string): PaletteRow[] => {
+  const sessionId = useSessionUIStore((state) => state.currentSessionId);
+  const { commands } = useCommandCatalog(directory || undefined);
+
+  return React.useMemo(() => (
+    commands
+      .filter((command) => command.source === 'extension')
+      .map((command): PaletteRow => ({
+        id: `ext-cmd:${command.id}`,
+        title: `/${command.invocationName}`,
+        icon: <Icon name="command" />,
+        searchText: `/${command.invocationName} ${command.name} ${command.description ?? ''}`.trim(),
+        detail: command.description ?? null,
+        run: () => {
+          if (!sessionId) {
+            useInputStore.getState().requestStarterInsert(`/${command.invocationName} `);
+            return;
+          }
+          void runSessionCommand({
+            sessionId,
+            directory: directory || undefined,
+            command: command.invocationName,
+          }).then(({ ran }) => {
+            if (!ran) toast.error(`Could not run /${command.invocationName}`);
+          }, () => {
+            toast.error(`Could not run /${command.invocationName}`);
+          });
+        },
+      }))
+  ), [commands, directory, sessionId]);
+};
+
 /** Branch names show once a folder's git state is known, so it is read for the sessions on screen. */
 const useBranchesOf = (rows: readonly PaletteRow[]) => {
   const { git } = useRuntimeAPIs();
@@ -167,6 +229,8 @@ const CommandPaletteDialog: React.FC<{ onOpenChangeComplete: (open: boolean) => 
   const typed = query.trim();
 
   const commands = useCommandRows(directory);
+  const extensionPanels = useExtensionPanelRows(directory, isMobile);
+  const extensionCommands = useExtensionCommandRows(directory);
   const settings = useSettingsRows(isMobile);
   const sessions = useSessionRows();
   const folders = useFolderRows();
@@ -174,7 +238,11 @@ const CommandPaletteDialog: React.FC<{ onOpenChangeComplete: (open: boolean) => 
 
   const groups = React.useMemo<PaletteGroup[]>(() => {
     if (!typed) {
-      return [{ heading: 'Commands', rows: commands, score: 0 }, { heading: 'Sessions', rows: sessions.slice(0, 5), score: 0 }];
+      return [
+        { heading: 'Commands', rows: commands, score: 0 },
+        ...(extensionPanels.length > 0 ? [{ heading: 'Extension panels', rows: extensionPanels, score: 0 }] : []),
+        { heading: 'Sessions', rows: sessions.slice(0, 5), score: 0 },
+      ];
     }
     const fileRows = files.map((file): PaletteRow => ({
       id: `file:${file.path}`,
@@ -186,12 +254,14 @@ const CommandPaletteDialog: React.FC<{ onOpenChangeComplete: (open: boolean) => 
     }));
     return [
       search('Commands', commands, typed, { noFuzzy: true }),
+      search('Extension panels', extensionPanels, typed, { threshold: 0.3 }),
+      search('Extension commands', extensionCommands, typed, { threshold: 0.3 }),
       search('Settings', settings, typed, { noFuzzy: true }),
       search('Sessions', sessions, typed, { threshold: 0.2 }),
       rankFiles(fileRows, typed),
       search('Projects', folders, typed, { threshold: 0.4 }),
     ].filter((group) => group.rows.length > 0).sort((a, b) => a.score - b.score);
-  }, [commands, files, folders, openFile, sessions, settings, typed]);
+  }, [commands, extensionCommands, extensionPanels, files, folders, openFile, sessions, settings, typed]);
   useBranchesOf(groups.find((group) => group.heading === 'Sessions')?.rows ?? []);
 
   return (
