@@ -24,6 +24,7 @@ import { getContextRailItems, toGitHubRailScopeState } from '@/lib/surfaces/regi
 import { isTerminalEventTarget } from '@/lib/terminalFocus';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { useGitHubScopeStore } from '@/stores/useGitHubScopeStore';
+import { getLoadedExtensionsCount } from '@/stores/useLoadedExtensionsStore';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
 import * as sessionActions from '@/sync/session-actions';
 import { useSessionUIStore } from '@/sync/session-ui-store';
@@ -66,7 +67,7 @@ const switchRailPanel = (position: number): boolean => {
     railOrder: ui.contextRailOrder,
     tabs: panel?.tabs ?? [],
     githubScope: toGitHubRailScopeState(useGitHubScopeStore.getState().entriesByDirectory[directory]),
-    hasExtensionContent: Boolean(session?.extensionWidgets.size) || overflow.length > 0,
+    hasExtensionContent: Boolean(session?.extensionWidgets.size) || overflow.length > 0 || getLoadedExtensionsCount(directory) > 0,
     panels: rail,
   })[position - 1];
   if (item?.kind === 'panel') ui.openContextRailPanel(directory, item.panel.railId, item.panel.label);

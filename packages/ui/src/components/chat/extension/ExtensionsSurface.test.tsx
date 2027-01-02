@@ -3,8 +3,11 @@ import { FakePi } from '@/sync/__tests__/fake-pi';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 
 import { getPiSessionStore } from '@/apps/pi-session-store';
+import { invalidateCommandCatalog } from '@/stores/useCommandCatalogStore';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
+import { invalidateLoadedExtensions } from '@/stores/useLoadedExtensionsStore';
 import { useUIStore } from '@/stores/useUIStore';
+import { useInputStore } from '@/sync/input-store';
 import { ExtensionsSurface } from './ExtensionsSurface';
 
 let pi: FakePi;
@@ -49,4 +52,52 @@ test('a panel opens, and leaves the rail and comes back', async () => {
   expect(useUIStore.getState().contextRailHidden).toHaveLength(1);
   await page.click('Show on rail');
   expect(useUIStore.getState().contextRailHidden).toHaveLength(0);
+});
+
+test('lists loaded extensions and extension commands with Run, Insert, and Manage actions', async () => {
+  pi.extensions = [{ id: 'a1b2c3d4e5f60708', name: 'plans-panel' }];
+  pi.commands = [
+    { name: 'plans', description: 'Open the plans panel', source: 'extension' },
+    { name: 'skill:review', description: 'Not an extension command', source: 'skill' },
+  ];
+  await settle(() => {
+    invalidateCommandCatalog('/repo');
+    invalidateLoadedExtensions('/repo');
+  });
+  await settle(20);
+
+  expect(page.text()).toContain('plans-panel');
+  expect(page.text()).toContain('/plans');
+  expect(page.text()).not.toContain('skill:review');
+
+  await page.click('Run /plans');
+  await settle();
+  expect(pi.inputs.get('runExtensionCommand')?.[0]?.[0]).toMatchObject({ sessionId: 's1', command: 'plans' });
+
+  await page.click('Insert /plans');
+  expect(useInputStore.getState().pendingStarterInsert).toBe('/plans ');
+
+  await page.click('Manage');
+  expect(useUIStore.getState().isSettingsDialogOpen).toBe(true);
+  expect(useUIStore.getState().settingsPage).toBe('plugins');
+});
+
+test('surfaces an extension-list load failure with Retry instead of pretending zero extensions are loaded', async () => {
+  await page.unmount();
+  pi.dispose();
+  pi = new FakePi();
+  getPiSessionStore().clear();
+  pi.add('s1');
+  pi.fail('listExtensions', new Error('daemon offline'), true);
+  await getPiSessionStore().start({ directory: '/repo', sessionId: 's1' });
+  page = await mount(<ExtensionsSurface sessionId="s1" />);
+  await settle(20);
+
+  expect(page.has('extensions-surface-empty')).toBe(false);
+  expect(page.text()).toContain('Could not load extension list');
+
+  pi.extensions = [{ id: 'deadbeef01020304', name: 'pve-ai-noc' }];
+  await page.click('Retry');
+  await settle(20);
+  expect(page.text()).toContain('pve-ai-noc');
 });

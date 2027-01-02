@@ -1,6 +1,7 @@
 import type { PiEvent } from '@/lib/pi/protocol';
 import { normalizePath } from '@/lib/pathNormalization';
 import { invalidateCommandCatalog } from '@/stores/useCommandCatalogStore';
+import { invalidateLoadedExtensions } from '@/stores/useLoadedExtensionsStore';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { invalidateSkillsLoadCache, useSkillsStore } from '@/stores/useSkillsStore';
 import { oneAtATime } from './listeners';
@@ -15,8 +16,12 @@ export class ExtensionCatalogs {
 
   reload({ directory, payload }: PiEvent<'extension.catalog'>, focusedDirectory: string | null): void {
     if (payload.providers === true) this.loadProviders(directory);
-    if (payload.commands === true) invalidateCommandCatalog(directory);
+    if (payload.commands === true) {
+      invalidateCommandCatalog(directory);
+      invalidateLoadedExtensions(directory);
+    }
     if (payload.resources !== true) return;
+    invalidateLoadedExtensions(directory);
     invalidateSkillsLoadCache();
     if (normalizePath(directory) === normalizePath(focusedDirectory)) void useSkillsStore.getState().loadSkills();
   }

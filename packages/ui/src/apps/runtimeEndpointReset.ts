@@ -18,6 +18,7 @@ import { useMarketplaceStore } from '@/plugins/marketplaceStore';
 import { usePluginsStore } from '@/plugins/store';
 import { usePluginSessionStore } from '@/plugins/sessionStore';
 import { resetCommandCatalogForRuntimeSwitch } from '@/stores/useCommandCatalogStore';
+import { resetLoadedExtensionsForRuntimeSwitch } from '@/stores/useLoadedExtensionsStore';
 import { resetFilesystemCaches } from '@/lib/fsApi';
 import { resetSttStatusCache } from '@/lib/dictation/stt-status';
 import { resetSystemInfoCache } from '@/lib/system-info';
@@ -47,6 +48,7 @@ export const resetAppForRuntimeEndpointChange = (detail: RuntimeEndpointChangedD
   useSnippetsStore.getState().resetForRuntimeSwitch();
   usePromptTemplatesStore.getState().resetForRuntimeSwitch();
   resetCommandCatalogForRuntimeSwitch();
+  resetLoadedExtensionsForRuntimeSwitch();
   // Boot-read memos are runtime-scoped: the previous host's home directory,
   // daemon health, and dictation status must never serve the new runtime.
   resetFilesystemCaches();

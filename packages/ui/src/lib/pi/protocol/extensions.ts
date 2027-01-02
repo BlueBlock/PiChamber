@@ -112,6 +112,27 @@ export interface PiExtensionDialogResponseInput {
 }
 
 // ---------------------------------------------------------------------------
+// Loaded Pi extensions (`/api/pi/extensions`)
+// ---------------------------------------------------------------------------
+
+export interface PiLoadedExtension {
+  id: string;
+  /** Path-free display name. */
+  name: string;
+}
+
+export interface PiExtensionListResponse {
+  directory: string;
+  extensions: PiLoadedExtension[];
+  commands: Array<{
+    name: string;
+    description?: string;
+    scope?: string;
+    source: 'extension';
+  }>;
+}
+
+// ---------------------------------------------------------------------------
 // Pi extension configuration (`/api/pi/extensions/config`)
 //
 // What `pi config`, `pi list`, and `pi remove` do, for a directory: which

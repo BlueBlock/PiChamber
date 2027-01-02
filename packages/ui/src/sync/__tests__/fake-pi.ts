@@ -8,6 +8,8 @@ import { clearAllRevertNavigations } from '@/sync/revert-navigation-store';
 import { getSafeStorage } from '@/stores/utils/safeStorage';
 import { resetSessionActivityTiming } from '@/sync/session-activity-timing';
 import { resetSessionOrdering } from '@/sync/session-ordering';
+import { resetCommandCatalogForRuntimeSwitch } from '@/stores/useCommandCatalogStore';
+import { resetLoadedExtensionsForRuntimeSwitch } from '@/stores/useLoadedExtensionsStore';
 
 export interface FakeMessage {
   id: string;
@@ -66,6 +68,7 @@ const answered = [
   'forkSession', 'setSessionModel', 'setSessionThinking', 'uploadAttachment', 'deleteAttachment',
   'runBash', 'abortSession', 'compactSession', 'updateExtensionDraft',
   'respondToExtensionDialog', 'sendExtensionSurface', 'getSessionShelf', 'setSessionShelf',
+  'listCommands', 'listExtensions', 'runExtensionCommand',
 ] as const;
 type RequestName = typeof answered[number];
 
@@ -108,6 +111,8 @@ export class FakePi {
   unauthorized = false;
   projects: Array<{ directory: string; selected?: boolean }> = [];
   settings: Record<string, unknown> = { version: 1 };
+  extensions: Array<{ id: string; name: string }> = [];
+  commands: Array<{ name: string; description?: string; scope?: string; source: 'extension' | 'prompt' | 'skill' }> = [];
   pendingInput: Array<{ sessionId: string; directory: string; pending: unknown }> = [];
   /** Which sessions the server keeps snoozed. */
   shelf: Record<string, PiSessionShelfEntry> = {};
@@ -305,6 +310,8 @@ export class FakePi {
     resetPiRuntimeHealthCache();
     resetSessionOrdering();
     resetSessionActivityTiming();
+    resetCommandCatalogForRuntimeSwitch();
+    resetLoadedExtensionsForRuntimeSwitch();
     // Rows an earlier test's store saved for the next start.
     getSafeStorage().removeItem('pichamber.piSessionCatalog.v1');
     clearAllRevertNavigations();
@@ -430,6 +437,16 @@ export class FakePi {
         return this.shelf[fields.sessionId as string];
       case 'runBash':
         return { id: 'bash-1' };
+      case 'listCommands':
+        return { commands: this.commands };
+      case 'listExtensions':
+        return {
+          directory: (input as string | undefined) ?? '/repo',
+          extensions: this.extensions,
+          commands: this.commands.filter((command) => command.source === 'extension'),
+        };
+      case 'runExtensionCommand':
+        return { ran: true };
       case 'sendPrompt':
       case 'sendSteer':
       case 'sendFollowUp':

@@ -122,3 +122,22 @@ test('the session switcher names the folder of a worktree kept elsewhere', async
   expect(wholePage.text()).toContain('fix-login');
   expect(wholePage.text().match(/Alpha/g)).toHaveLength(6);
 });
+
+test('surfaces live extension panels and searchable extension commands', async () => {
+  pi.commands = [{ name: 'plans', description: 'Open project plans', source: 'extension' }];
+  useSessionUIStore.setState({ currentSessionId: 's0' });
+  await getPiSessionStore().start({ directory: '/work/alpha', sessionId: 's0' });
+  await settle(() => pi.emit('extension.panel', 's0', {
+    panel: { id: 'plans', title: 'Plans', icon: 'list-check-2', badge: '2 plans', body: { blocks: [] } },
+  }));
+  await open();
+  expect(wholePage.text()).toContain('Extension panels');
+  expect(wholePage.text()).toContain('Plans');
+
+  await search('plans');
+  expect(wholePage.text()).toContain('/plans');
+  const commandRow = wholePage.select('[cmdk-item]').find((element) => element.textContent.includes('/plans'))!;
+  await wholePage.fire(commandRow, 'click');
+  await settle(20);
+  expect(pi.inputs.get('runExtensionCommand')?.[0]?.[0]).toMatchObject({ sessionId: 's0', command: 'plans' });
+});

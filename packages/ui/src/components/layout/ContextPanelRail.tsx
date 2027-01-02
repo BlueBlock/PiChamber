@@ -45,6 +45,7 @@ import { cn } from '@/lib/utils';
 import { useDraftExtensionPanels } from '@/plugins/useDraftRuntime';
 import { useGitHubScopeStore } from '@/stores/useGitHubScopeStore';
 import { useGitStatus, useGitStore, useIsGitRepo } from '@/stores/useGitStore';
+import { useLoadedExtensions } from '@/stores/useLoadedExtensionsStore';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
 import { usePiSessionSnapshot } from '@/sync/pi-session-context';
 import { useSessionUIStore } from '@/sync/session-ui-store';
@@ -246,6 +247,7 @@ export const ContextPanelRail: React.FC = () => {
   const percentage = usage?.percentage ?? null;
   const activeTab = panelState?.isOpen ? panelState.tabs.find((tab) => tab.id === panelState.activeTabId) : undefined;
   const widgets = useUnseenWidgets(sessionId, activeTab?.mode === 'extensions');
+  const { extensions: loadedExtensions } = useLoadedExtensions(directory || undefined);
 
   const navRef = React.useRef<HTMLElement | null>(null);
   const [overflowMenuOpen, setOverflowMenuOpen] = React.useState(false);
@@ -300,7 +302,7 @@ export const ContextPanelRail: React.FC = () => {
     railOrder,
     tabs: panelState?.tabs ?? [],
     githubScope: githubRailScope,
-    hasExtensionContent: widgets.any || overflow.length > 0,
+    hasExtensionContent: widgets.any || overflow.length > 0 || loadedExtensions.length > 0,
     panels: rail,
   });
 

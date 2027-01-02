@@ -20,11 +20,16 @@ edge (`components/layout/ContextPanelRail.tsx`) and rendered by
   absent. An open tab keeps its surface visible even if scope went away.
   `availability: 'extensions'` surfaces (Extensions) are visible when the
   selected session has Pi-native `ctx.ui.setWidget` content, a panel that is
-  not on the rail (hidden, or over the limit), or an extensions tab is
-  already open. The surface lists the session's extension panels (open,
-  Hide from rail, Show on rail) and its `ctx.ui.setWidget` widgets; statuses
-  stay in the composer strip, and cards (`pichamber.card`) are transcript
-  rows. A hidden panel's attention puts its dot on the Extensions item.
+  not on the rail (hidden, or over the limit), at least one loaded Pi
+  extension for the active folder (`useLoadedExtensions`), or an extensions
+  tab is already open. The surface acts as the Session Extensions Hub: it
+  lists the session's extension panels (open, Move to rail, Hide from rail,
+  Show on rail, Close), searchable extension slash commands (one-click Run
+  and Insert into composer), extensions loaded in this session (with a link
+  to Settings → Extensions & Plugins), and its `ctx.ui.setWidget` widgets;
+  statuses stay in the composer strip, and cards (`pichamber.card`) are
+  transcript rows. A hidden or overflow panel's attention puts its dot on the
+  Extensions item.
 
 ## Panels
 

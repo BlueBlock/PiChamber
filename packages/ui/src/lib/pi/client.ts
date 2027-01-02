@@ -26,6 +26,7 @@ import {
   type PiExtensionConfigResponse,
   type PiExtensionConfigWrite,
   type PiExtensionDialogResponseInput,
+  type PiExtensionListResponse,
   type PiExtensionPackageInstall,
   type PiExtensionPackageInstallResponse,
   type PiExtensionPalette,
@@ -620,6 +621,11 @@ export class PiService {
   }
 
   // ----- Extensions -------------------------------------------------------
+
+  /** Extensions loaded by Pi for `directory` and their registered slash commands. */
+  listExtensions(directory?: string, scope?: PiClientScope): Promise<PiExtensionListResponse> {
+    return request('GET', '/extensions', scope, { query: { directory } });
+  }
 
   /**
    * Extensions and packages Pi knows for `directory` (global only when

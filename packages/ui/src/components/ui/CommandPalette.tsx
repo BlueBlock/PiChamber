@@ -34,6 +34,7 @@ import { draftRuntimeDirectory } from '@/plugins/draftRuntimeState';
 import { useDraftExtensionPanels } from '@/plugins/useDraftRuntime';
 import { useCommandCatalog } from '@/stores/useCommandCatalogStore';
 import { useGitStore } from '@/stores/useGitStore';
+import { useLoadedExtensions } from '@/stores/useLoadedExtensionsStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
 import { useInputStore } from '@/sync/input-store';
@@ -71,7 +72,7 @@ const rankFiles = (rows: PaletteRow[], query: string): PaletteGroup => {
   return { heading: 'Files', rows: [...new Set([...matches.map((match) => match.item), ...rows])], score: matches[0]?.score ?? 1 };
 };
 
-const useCommandRows = (directory: string): PaletteRow[] => React.useMemo(() => {
+const useCommandRows = (directory: string, hasExtensionContent: boolean): PaletteRow[] => React.useMemo(() => {
   const ui = useUIStore.getState();
   const command = (id: string, title: string, icon: IconName, run: () => void, shortcutId?: string): PaletteRow => ({ id, title, icon: <Icon name={icon} />, run, shortcutId });
   return [
@@ -82,12 +83,12 @@ const useCommandRows = (directory: string): PaletteRow[] => React.useMemo(() => 
     command('toggle-sidebar', 'Toggle sidebar', 'layout-left', ui.toggleSidebar, 'toggle_sidebar'),
     ...(directory ? [
       command('toggle-terminal', 'Toggle terminal', 'terminal-box', () => ui.openContextSurface(directory, 'terminal'), 'toggle_terminal'),
-      command('open-extensions', 'Open extensions', 'plug-2', () => ui.openContextSurface(directory, 'extensions')),
+      ...(hasExtensionContent ? [command('open-extensions', 'Open extensions', 'plug-2', () => ui.openContextSurface(directory, 'extensions'))] : []),
       command('context-usage', 'Show context usage', 'pie-chart', () => ui.openContextOverview(directory)),
     ] : []),
     command('open-settings', 'Open settings…', 'settings-3', () => ui.setSettingsDialogOpen(true), 'open_settings'),
   ];
-}, [directory]);
+}, [directory, hasExtensionContent]);
 
 const useSettingsRows = (isMobile: boolean): PaletteRow[] => React.useMemo(() => {
   const context = buildRuntimeContext(isDesktopShell(), isMobile);
@@ -234,9 +235,13 @@ const CommandPaletteDialog: React.FC<{ onOpenChangeComplete: (open: boolean) => 
   }, [isOpen]);
   const typed = query.trim();
 
-  const commands = useCommandRows(directory);
   const extensionPanels = useExtensionPanelRows(directory, isMobile);
   const extensionCommands = useExtensionCommandRows(directory);
+  const { extensions: loadedExtensions } = useLoadedExtensions(directory || undefined);
+  const commands = useCommandRows(
+    directory,
+    extensionPanels.length > 0 || extensionCommands.length > 0 || loadedExtensions.length > 0,
+  );
   const settings = useSettingsRows(isMobile);
   const sessions = useSessionRows();
   const folders = useFolderRows();
