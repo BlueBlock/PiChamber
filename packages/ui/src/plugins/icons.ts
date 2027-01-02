@@ -1,4 +1,5 @@
 import type { IconName } from '@/components/icon/icons';
+import { iconSpriteData } from '@/components/icon/sprite';
 
 /**
  * Icons a plugin manifest may name. Manifests are data, so the sprite
@@ -39,9 +40,18 @@ export const resolvePluginIcon = (name: string | undefined, filled = false): Ico
 );
 
 /**
- * An icon for a control a Pi extension declares: drawn only when the name is
- * one of these, never a fallback, so an unknown name leaves the label alone.
+ * An icon for a control a Pi extension declares: resolves any icon present in
+ * the UI sprite (preferring its `-fill` glyph when filled and available), and
+ * returns `null` for unknown names so the pill keeps its label instead of
+ * drawing a fallback puzzle glyph.
  */
-export const resolveExtensionControlIcon = (name: string | undefined, filled = false): IconName | null => (
-  name && Object.hasOwn(PLUGIN_ICONS, name) ? (filled ? PLUGIN_ICONS_FILLED : PLUGIN_ICONS)[name] : null
-);
+export const resolveExtensionControlIcon = (name: string | undefined, filled = false): IconName | null => {
+  if (!name) return null;
+  if (filled) {
+    if (Object.hasOwn(PLUGIN_ICONS_FILLED, name)) return PLUGIN_ICONS_FILLED[name];
+    const filledName = `${name}-fill`;
+    if (Object.hasOwn(iconSpriteData, filledName)) return filledName as IconName;
+  }
+  if (Object.hasOwn(PLUGIN_ICONS, name)) return PLUGIN_ICONS[name];
+  return Object.hasOwn(iconSpriteData, name) ? (name as IconName) : null;
+};
