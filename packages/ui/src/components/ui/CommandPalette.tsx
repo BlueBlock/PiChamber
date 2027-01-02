@@ -30,6 +30,8 @@ import { sessionEvents } from '@/lib/sessionEvents';
 import { getSettingsNavIcon, SETTINGS_PAGE_METADATA } from '@/lib/settings/metadata';
 import { formatShortcutForDisplay, getEffectiveShortcutCombo } from '@/lib/shortcuts';
 import { cn } from '@/lib/utils';
+import { draftRuntimeDirectory } from '@/plugins/draftRuntimeState';
+import { useDraftExtensionPanels } from '@/plugins/useDraftRuntime';
 import { useCommandCatalog } from '@/stores/useCommandCatalogStore';
 import { useGitStore } from '@/stores/useGitStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
@@ -135,11 +137,13 @@ const useFolderRows = (): PaletteRow[] => {
 
 const useExtensionPanelRows = (directory: string, isMobile: boolean): PaletteRow[] => {
   const sessionId = useSessionUIStore((state) => state.currentSessionId);
+  const draftPanels = useDraftExtensionPanels(sessionId === null);
+  const panelSessionId = sessionId ?? draftPanels.sessionId;
   const directoryKey = normalizeContextPanelDirectoryKey(directory);
   const panelState = useUIStore((state) => (directoryKey ? state.contextPanelByDirectory[directoryKey] : undefined));
   const railOrder = useUIStore((state) => state.contextRailOrder);
   const railHidden = useUIStore((state) => state.contextRailHidden);
-  const railPanels = useRailPanels(sessionId, railOrder, railHidden, showingRailPanel(panelState));
+  const railPanels = useRailPanels(panelSessionId, railOrder, railHidden, showingRailPanel(panelState));
 
   return React.useMemo(() => {
     if (isMobile || !directoryKey) return [];
@@ -159,6 +163,8 @@ const useExtensionPanelRows = (directory: string, isMobile: boolean): PaletteRow
 
 const useExtensionCommandRows = (directory: string): PaletteRow[] => {
   const sessionId = useSessionUIStore((state) => state.currentSessionId);
+  const draftPanels = useDraftExtensionPanels(sessionId === null);
+  const commandSessionId = sessionId ?? draftPanels.sessionId;
   const { commands } = useCommandCatalog(directory || undefined);
 
   return React.useMemo(() => (
@@ -171,13 +177,13 @@ const useExtensionCommandRows = (directory: string): PaletteRow[] => {
         searchText: `/${command.invocationName} ${command.name} ${command.description ?? ''}`.trim(),
         detail: command.description ?? null,
         run: () => {
-          if (!sessionId) {
+          if (!commandSessionId) {
             useInputStore.getState().requestStarterInsert(`/${command.invocationName} `);
             return;
           }
           void runSessionCommand({
-            sessionId,
-            directory: directory || undefined,
+            sessionId: commandSessionId,
+            directory: draftRuntimeDirectory(commandSessionId) ?? (directory || undefined),
             command: command.invocationName,
           }).then(({ ran }) => {
             if (!ran) toast.error(`Could not run /${command.invocationName}`);
@@ -186,7 +192,7 @@ const useExtensionCommandRows = (directory: string): PaletteRow[] => {
           });
         },
       }))
-  ), [commands, directory, sessionId]);
+  ), [commandSessionId, commands, directory]);
 };
 
 /** Branch names show once a folder's git state is known, so it is read for the sessions on screen. */

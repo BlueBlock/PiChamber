@@ -6,6 +6,7 @@ import { toast } from '@/components/ui';
 import { Button } from '@/components/ui/button';
 import { isIMECompositionEvent } from '@/lib/ime';
 import { extensionActionKey, isOpenAction, type ExtensionUiAction, type ExtensionUiCommandAction, type ExtensionUiOpenAction } from '@/lib/pi/extension-ui';
+import { draftRuntimeDirectory } from '@/plugins/draftRuntimeState';
 import { useSessionDirectory } from '@/sync/sync-context';
 import { isKnownIcon } from './knownIcon';
 import { useExtensionPanelOpener } from './panelOpenerContext';
@@ -60,7 +61,8 @@ const CommandActionButton: React.FC<{ action: ExtensionUiCommandAction; sessionI
     const [prompting, setPrompting] = React.useState(false);
     const [promptValue, setPromptValue] = React.useState('');
     // A draft session's folder routes the command to its project's daemon.
-    const directory = useSessionDirectory(sessionId);
+    const sessionDirectory = useSessionDirectory(sessionId);
+    const directory = draftRuntimeDirectory(sessionId) ?? sessionDirectory;
     // A ref, not state, so two clicks in one frame still run the command once.
     const pendingRef = React.useRef(false);
 

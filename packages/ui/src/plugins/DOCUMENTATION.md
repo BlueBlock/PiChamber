@@ -207,12 +207,17 @@ before anything is sent.
   capability is never asked again until the server or daemon changes, and its
   drafts work as before; a failed health check is only a failure.
 - `draftRuntimeState.ts` holds the store those modules share, including any
-  blocking extension dialogs (`extension.dialog` / `extension.dialog.dismiss`)
-  opened by the draft session. `ExtensionPromptDock` renders those dialogs
-  above the draft composer (`DraftPane`) through `useDraftExtensionDialogs`,
-  and `respondToExtensionDialog` routes answers with the draft's folder (for
-  sandboxed projects) and dismisses them from the draft runtime store. Expiry,
-  resets, and turn promotion clear pending draft dialogs.
+  blocking extension dialogs (`extension.dialog` / `extension.dialog.dismiss`),
+  live extension panels (`extension.panel` / `snapshot.extensionPanels`, never
+  persisted), and pending editor writes (`extension.editor`, applied by
+  `useExtensionEditor` via `useDraftExtensionEditor`) opened on the draft
+  session. `ExtensionPromptDock` renders draft dialogs above the draft composer
+  (`DraftPane`) through `useDraftExtensionDialogs`, `ContextPanelRail` /
+  `ContextPanel` / `ExtensionsSurface` / `CommandPalette` / rail digit shortcuts
+  surface live draft panels through `useDraftExtensionPanels` / `panelState.ts`,
+  and `draftRuntimeDirectory` routes draft dialog answers and panel commands
+  with the draft's folder (for multi-folder and sandboxed projects). Expiry,
+  resets, and turn promotion clear pending draft dialogs, panels, and editor ops.
 - `useDraftRuntime.ts`: `useDraftRuntime()` (mounted by `ChatInput`) starts
   it while a draft is open and no session is; a module-level watcher on the
   session UI store discards it when the draft closes, changes, or moves to

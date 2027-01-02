@@ -1,6 +1,7 @@
 import React from 'react';
 import { ExtensionsSurface } from '@/components/chat/extension/ExtensionsSurface';
 import { RailPanelTab, RailPanelTabIcon, RailPanelTabTitle } from '@/components/extensions/RailPanelTab';
+import { useDraftExtensionPanels } from '@/plugins/useDraftRuntime';
 import { Icon } from '@/components/icon/Icon';
 import type { IconName } from '@/components/icon/icons';
 import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
@@ -100,6 +101,8 @@ export const ContextPanel: React.FC = () => {
   const directory = useEffectiveDirectory() ?? '';
   const directoryKey = normalizeContextPanelDirectoryKey(directory);
   const sessionId = useSessionUIStore((state) => state.currentSessionId);
+  const draftPanels = useDraftExtensionPanels(sessionId === null);
+  const panelSessionId = sessionId ?? draftPanels.sessionId;
   const isGitRepo = useIsGitRepo(directoryKey || null);
   const panel = useUIStore((state) => state.contextPanelByDirectory[directoryKey]);
   const gitReturn = useUIStore((state) => (state.gitReturnToFile?.directory === directoryKey ? state.gitReturnToFile : null));
@@ -187,11 +190,11 @@ export const ContextPanel: React.FC = () => {
     header = (
       <div key={mode} className="flex min-w-0 flex-1 items-center gap-1.5 px-3">
         {mode === 'extension-panel'
-          ? <RailPanelTabIcon railId={activeTab?.targetPath ?? null} sessionId={sessionId} />
+          ? <RailPanelTabIcon railId={activeTab?.targetPath ?? null} sessionId={panelSessionId} />
           : icon ? <Icon name={icon} className="h-3.5 w-3.5" /> : null}
         <span className="truncate typography-ui-label font-medium text-foreground">
           {mode === 'extension-panel'
-            ? <RailPanelTabTitle railId={activeTab?.targetPath ?? null} sessionId={sessionId} fallback={activeTab?.label || 'Panel'} />
+            ? <RailPanelTabTitle railId={activeTab?.targetPath ?? null} sessionId={panelSessionId} fallback={activeTab?.label || 'Panel'} />
             : label}
         </span>
         {mode === 'pull-requests' || mode === 'issues' ? <div ref={setHeaderSlot} className="ml-auto flex shrink-0 items-center gap-1" /> : null}
@@ -205,13 +208,13 @@ export const ContextPanel: React.FC = () => {
       case 'context':
         return <ContextPanelContent />;
       case 'extensions':
-        return <ExtensionsSurface sessionId={sessionId} />;
+        return <ExtensionsSurface sessionId={panelSessionId} />;
       case 'extension-panel':
         return (
           <RailPanelTab
             key={activeTab?.id}
             railId={activeTab?.targetPath ?? null}
-            sessionId={sessionId}
+            sessionId={panelSessionId}
             directory={directoryKey}
             onClose={() => closeContextPanelTab(directoryKey, activeTab?.id ?? '')}
           />

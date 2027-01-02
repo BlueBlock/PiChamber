@@ -78,7 +78,8 @@ mock.module('@/apps/pi-session-store', () => ({
     },
   }),
 }));
-mock.module('@/lib/runtime-switch', () => ({ getRuntimeKey: () => 'runtime-1' }));
+const actualRuntimeSwitch = await import('@/lib/runtime-switch');
+mock.module('@/lib/runtime-switch', () => ({ ...actualRuntimeSwitch, getRuntimeKey: () => 'runtime-1' }));
 mock.module('@/lib/pi/tab-client-id', () => ({ getTabClientId: () => 'tab-1' }));
 mock.module('@/components/ui', () => ({ toast: { error: (message: string) => toasts.push(message) } }));
 
@@ -127,7 +128,7 @@ const {
   resetDraftRuntimeForTests,
   settleDraftPicks,
 } = runtime;
-const { useDraftRuntimeStore } = await import('./draftRuntimeState');
+const { consumeDraftEditorOps, draftRuntimeDirectory, useDraftRuntimeStore } = await import('./draftRuntimeState');
 
 const entry = () => useDraftRuntimeStore.getState().entry;
 /** The clicks the composer still draws. */
@@ -941,5 +942,46 @@ describe('draft runtime', () => {
     calls.length = 0;
     await applyDraftControlPicks('draft-5', 'pi-fresh-5', null);
     expect(calls).toEqual([]);
+  });
+
+  test('hydrates draft extension panels, applies keepBody/keepHtml/removed, queues editor ops, and clears on expiry', async () => {
+    createImpl = async () => ({
+      ...detail('pi-draft-panels', [mode('economy')]),
+      extensionPanels: [{ id: 'plans', title: 'Plans', icon: 'list-check-2', body: { html: '<p>v1</p>', data: { count: 1 } } }],
+    });
+    await ensureDraftRuntime(target);
+    expect(draftRuntimeDirectory('pi-draft-panels')).toBe('/work');
+    expect(entry()?.panels.get('plans')).toMatchObject({ id: 'plans', title: 'Plans', html: '<p>v1</p>', data: { count: 1 } });
+
+    // keepBody preserves html/data while updating badge/count
+    emit(event('extension.panel', { panel: { id: 'plans', title: 'Plans', badge: '2 plans', count: 2 }, keepBody: true }, 'pi-draft-panels'));
+    expect(entry()?.panels.get('plans')).toMatchObject({ badge: '2 plans', count: 2, html: '<p>v1</p>', data: { count: 1 } });
+
+    // keepHtml preserves html while updating data
+    emit(event('extension.panel', { panel: { id: 'plans', title: 'Plans', body: { data: { count: 2 } } }, keepHtml: true }, 'pi-draft-panels'));
+    expect(entry()?.panels.get('plans')).toMatchObject({ html: '<p>v1</p>', data: { count: 2 } });
+
+    // extension.editor ops queue and consume cleanly
+    emit({ ...event('extension.editor', { text: 'Draft comment', mode: 'set' }, 'pi-draft-panels'), sequence: 11 });
+    emit({ ...event('extension.editor', { text: ' more', mode: 'paste' }, 'pi-draft-panels'), sequence: 12 });
+    expect(entry()?.editorOps).toEqual([
+      { text: 'Draft comment', mode: 'set', sequence: 11 },
+      { text: ' more', mode: 'paste', sequence: 12 },
+    ]);
+    consumeDraftEditorOps('pi-draft-panels', 12);
+    expect(entry()?.editorOps).toEqual([]);
+
+    // removal and snapshot replacement
+    emit(event('extension.panel', { id: 'plans', removed: true }, 'pi-draft-panels'));
+    expect(entry()?.panels.has('plans')).toBe(false);
+    emit(event('session.snapshot', { snapshot: { lifecycle: 'idle', extensionPanels: [{ id: 'compare', title: 'Compare', body: { blocks: [] } }] } }, 'pi-draft-panels'));
+    expect(entry()?.panels.get('compare')?.title).toBe('Compare');
+
+    // session expiry clears panels and editor ops
+    emit({ ...event('extension.editor', { text: 'unsent', mode: 'set' }, 'pi-draft-panels'), sequence: 15 });
+    emit(event('session.deleted', {}, 'pi-draft-panels'));
+    expect(entry()?.status).toBe('expired');
+    expect(entry()?.panels.size).toBe(0);
+    expect(entry()?.editorOps).toEqual([]);
   });
 });

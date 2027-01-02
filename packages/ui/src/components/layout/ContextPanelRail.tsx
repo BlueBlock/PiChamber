@@ -16,6 +16,7 @@ import { getEffectiveShortcutPrefix, isShortcutPrefixHeld } from '@/lib/shortcut
 import { isRailPanelId, reorderRailGroup } from '@/lib/surfaces/panels';
 import { getContextRailItems, getGitRailPresentation, sortContextSurfaces, toGitHubRailScopeState } from '@/lib/surfaces/registry';
 import { cn } from '@/lib/utils';
+import { useDraftExtensionPanels } from '@/plugins/useDraftRuntime';
 import { useGitHubScopeStore } from '@/stores/useGitHubScopeStore';
 import { useGitStatus, useGitStore, useIsGitRepo } from '@/stores/useGitStore';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
@@ -176,6 +177,8 @@ export const ContextPanelRail: React.FC = () => {
   const directory = normalizeContextPanelDirectoryKey(useEffectiveDirectory() ?? '');
   const sessionId = useSessionUIStore((state) => state.currentSessionId);
   const isDraft = useSessionUIStore((state) => Boolean(state.newSessionDraft?.open));
+  const draftPanels = useDraftExtensionPanels(sessionId === null);
+  const panelSessionId = sessionId ?? draftPanels.sessionId;
   const panelState = useUIStore((state) => state.contextPanelByDirectory[directory]);
   const railOrder = useUIStore((state) => state.contextRailOrder);
   const railHidden = useUIStore((state) => state.contextRailHidden);
@@ -197,7 +200,7 @@ export const ContextPanelRail: React.FC = () => {
   const activeTab = panelState?.isOpen ? panelState.tabs.find((tab) => tab.id === panelState.activeTabId) : undefined;
   const widgets = useUnseenWidgets(sessionId, activeTab?.mode === 'extensions');
   // Panels that are hidden or over the limit are listed in Extensions, which carries their dot.
-  const { rail, overflow } = useRailPanels(sessionId, railOrder, railHidden, showingRailPanel(panelState));
+  const { rail, overflow } = useRailPanels(panelSessionId, railOrder, railHidden, showingRailPanel(panelState));
   const overflowDot = (['error', 'warning'] as const).find((tone) => overflow.some((panel) => panel.attention === tone));
   const items = getContextRailItems({
     railOrder,

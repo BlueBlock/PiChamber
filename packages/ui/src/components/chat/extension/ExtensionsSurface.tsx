@@ -4,6 +4,7 @@ import { usePiSessionSnapshot } from '@/sync/pi-session-context';
 import { showingRailPanel, useRailPanels } from '@/components/extensions/railPanels';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { promoteRailPanel, type RailPanelEntry } from '@/lib/surfaces/panels';
+import { useDraftExtensionPanels } from '@/plugins/useDraftRuntime';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
 import { AnsiText } from '@/components/chat/AnsiText';
 import { useExtensionTextClass } from '@/components/chat/extension/custom/extensionPalette';
@@ -23,7 +24,8 @@ export interface ExtensionsSurfaceProps {
 
 export const ExtensionsSurface: React.FC<ExtensionsSurfaceProps> = ({ sessionId, className }) => {
   const selectedSessionId = usePiSessionSnapshot((state) => state.selectedSessionId);
-  const activeSessionId = sessionId ?? selectedSessionId;
+  const draftPanels = useDraftExtensionPanels(!sessionId && !selectedSessionId);
+  const activeSessionId = sessionId ?? selectedSessionId ?? draftPanels.sessionId;
 
   // Pi-native `ctx.ui.setWidget` content only. Statuses belong to the composer
   // strip; PiChamber-only panels/apps are intentionally not rendered here yet.

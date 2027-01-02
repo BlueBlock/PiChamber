@@ -8,7 +8,7 @@ import { PiRequestError } from '@/lib/pi/client';
 import type { PiExtensionDialogPayload } from '@/lib/pi/protocol';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import { resetDraftRuntimeForTests } from '@/plugins/draftRuntime';
-import { useDraftRuntimeStore } from '@/plugins/draftRuntimeState';
+import { NO_DRAFT_EDITOR_OPS, NO_DRAFT_PANELS, useDraftRuntimeStore } from '@/plugins/draftRuntimeState';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import { ExtensionPromptDock } from './ExtensionPromptDock';
 
@@ -220,6 +220,8 @@ test('renders and answers a blocking form dialog from an active new-session draf
           { id: 'reviewerModel', label: 'Reviewer model', type: 'text', required: true, initial: 'provider-b/reviewer' },
         ],
       }],
+      panels: NO_DRAFT_PANELS,
+      editorOps: NO_DRAFT_EDITOR_OPS,
       model: null,
       thinking: null,
     },

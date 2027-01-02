@@ -4,6 +4,7 @@ import { getPiSessionStore } from '@/apps/pi-session-store';
 import { hasBlockingChatOverlay } from '@/components/chat/chatContainerNavigation';
 import { focusChatInput } from '@/components/chat/composer/editor/dom';
 import { selectRailPanels, showingRailPanel } from '@/components/extensions/railPanels';
+import { getActiveDraftExtensionPanels } from '@/plugins/useDraftRuntime';
 import { openDraftMiniChat } from '@/components/session/openMiniChat';
 import { toast } from '@/components/ui';
 import { useThemeSystem } from '@/contexts/useThemeSystem';
@@ -59,7 +60,8 @@ const switchRailPanel = (position: number): boolean => {
   const panel = ui.contextPanelByDirectory[directory];
   const { currentSessionId } = useSessionUIStore.getState();
   const session = currentSessionId ? getPiSessionStore().getState().reducer.bySession.get(currentSessionId) : undefined;
-  const { rail, overflow } = selectRailPanels(session, ui.contextRailOrder, ui.contextRailHidden, showingRailPanel(panel));
+  const draft = currentSessionId ? null : getActiveDraftExtensionPanels();
+  const { rail, overflow } = selectRailPanels(session, ui.contextRailOrder, ui.contextRailHidden, showingRailPanel(panel), draft?.panels);
   const item = getContextRailItems({
     railOrder: ui.contextRailOrder,
     tabs: panel?.tabs ?? [],

@@ -1,11 +1,10 @@
 import React from 'react';
 
-import { getPiSessionStore } from '@/apps/pi-session-store';
 import { MobileOverlayPanel } from '@/components/ui/MobileOverlayPanel';
 import { extensionRailId } from '@/lib/surfaces/panels';
 import { useUIStore } from '@/stores/useUIStore';
 import { OpenerContext, type OpenPanel } from './panelOpenerContext';
-import { usePanelSelection } from './panelState';
+import { getLiveExtensionPanel, usePanelSelection } from './panelState';
 
 
 const ExtensionPanelSurface = React.lazy(() => import('./ExtensionPanelSurface').then((module) => ({ default: module.ExtensionPanelSurface })));
@@ -32,7 +31,7 @@ export function ExtensionPanelOpenerProvider({ sessionId, directory, children }:
       return;
     }
     if (!directory) return;
-    const title = getPiSessionStore().getState().reducer.bySession.get(sessionId)?.extensionPanels?.get(panelId)?.title;
+    const title = getLiveExtensionPanel(sessionId, panelId)?.title;
     useUIStore.getState().openContextRailPanel(directory, railId, title ?? panelId, { toggle: false });
   }, [directory, isMobile, sessionId]);
 
@@ -62,5 +61,5 @@ export function ExtensionPanelOpenerProvider({ sessionId, directory, children }:
 
 const getSheetTitle = (sessionId: string | null | undefined, panelId: string | null): string => {
   if (!sessionId || !panelId) return '';
-  return getPiSessionStore().getState().reducer.bySession.get(sessionId)?.extensionPanels?.get(panelId)?.title ?? panelId;
+  return getLiveExtensionPanel(sessionId, panelId)?.title ?? panelId;
 };

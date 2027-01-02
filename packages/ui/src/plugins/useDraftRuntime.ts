@@ -1,6 +1,8 @@
 import React from 'react';
 
+import type { ExtensionPanel } from '@/lib/pi/extension-blocks';
 import type { PiComposerControl, PiExtensionDialogPayload } from '@/lib/pi/protocol';
+import type { PiExtensionEditorOp } from '@/lib/pi/reducers/reducerTypes';
 import { onWindowReturn } from '@/lib/onWindowReturn';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import { resolveDraftDefaultDirectory } from '@/sync/draft-default-directory';
@@ -14,7 +16,13 @@ import {
   ensureDraftRuntime,
   releaseDraftRuntime,
 } from './draftRuntime';
-import { useDraftRuntimeStore, type DraftPicks, type DraftRuntimeStatus } from './draftRuntimeState';
+import {
+  NO_DRAFT_EDITOR_OPS,
+  NO_DRAFT_PANELS,
+  useDraftRuntimeStore,
+  type DraftPicks,
+  type DraftRuntimeStatus,
+} from './draftRuntimeState';
 import { readRememberedControls } from './rememberedControls';
 
 /**
@@ -85,6 +93,17 @@ const NO_CONTROLS: PiComposerControl[] = [];
 const NO_DIALOGS: PiExtensionDialogPayload[] = [];
 const NO_PICKS: DraftPicks = {};
 
+const matchOwnDraftEntry = (
+  entry: ReturnType<typeof useDraftRuntimeStore.getState>['entry'],
+  draft: ReturnType<typeof useSessionUIStore.getState>['newSessionDraft'] | null,
+  defaultDirectory: string | null,
+) => {
+  if (!draft?.open || !draft.id || !entry) return null;
+  const directory = draftDirectoryOf(draft, defaultDirectory);
+  if (entry.draftId !== draft.id || entry.directory !== directory || entry.runtimeKey !== getRuntimeKey()) return null;
+  return entry;
+};
+
 /** Pending blocking extension dialogs opened on the active new-session draft. */
 export function useDraftExtensionDialogs(enabled = true): {
   sessionId: string | null;
@@ -97,19 +116,65 @@ export function useDraftExtensionDialogs(enabled = true): {
     'chrome',
   );
   const entry = useDraftRuntimeStore((state) => (enabled ? state.entry : null));
-  if (!enabled || !draft?.open || !draft.id) return { sessionId: null, dialogs: NO_DIALOGS };
-  const directory = draftDirectoryOf(draft, defaultDirectory);
-  const own = entry
-    && entry.status === 'ready'
-    && entry.sessionId
-    && entry.draftId === draft.id
-    && entry.directory === directory
-    && entry.runtimeKey === getRuntimeKey()
-    ? entry
-    : null;
+  const own = enabled ? matchOwnDraftEntry(entry, draft, defaultDirectory) : null;
+  const ready = own && own.status === 'ready' && own.sessionId ? own : null;
   return {
-    sessionId: own?.sessionId ?? null,
-    dialogs: own?.dialogs.length ? own.dialogs : NO_DIALOGS,
+    sessionId: ready?.sessionId ?? null,
+    dialogs: ready?.dialogs.length ? ready.dialogs : NO_DIALOGS,
+  };
+}
+
+/** Active draft session id and live extension panels while on an unsent new-session draft. */
+export function useDraftExtensionPanels(enabled = true): {
+  sessionId: string | null;
+  panels: ReadonlyMap<string, ExtensionPanel>;
+  starting: boolean;
+} {
+  const draft = useSessionUIStore((state) => (enabled ? state.newSessionDraft : null));
+  const defaultDirectory = usePiSessionSnapshot(
+    (state) => (enabled ? resolveDraftDefaultDirectory(state.directory) : null),
+    undefined,
+    'chrome',
+  );
+  const entry = useDraftRuntimeStore((state) => (enabled ? state.entry : null));
+  const own = enabled ? matchOwnDraftEntry(entry, draft, defaultDirectory) : null;
+  const ready = own && own.status === 'ready' && own.sessionId ? own : null;
+  return {
+    sessionId: ready?.sessionId ?? null,
+    panels: ready ? ready.panels : NO_DRAFT_PANELS,
+    starting: own?.status === 'starting',
+  };
+}
+
+/** Non-React read of the active draft session's live panels (keyboard rail shortcuts). */
+export function getActiveDraftExtensionPanels(): {
+  sessionId: string | null;
+  panels: ReadonlyMap<string, ExtensionPanel>;
+} {
+  const { currentSessionId, newSessionDraft } = useSessionUIStore.getState();
+  if (currentSessionId) return { sessionId: null, panels: NO_DRAFT_PANELS };
+  const own = matchOwnDraftEntry(useDraftRuntimeStore.getState().entry, newSessionDraft, defaultDraftDirectory());
+  if (!own || own.status !== 'ready' || !own.sessionId) return { sessionId: null, panels: NO_DRAFT_PANELS };
+  return { sessionId: own.sessionId, panels: own.panels };
+}
+
+/** Pending extension editor ops (`ctx.ui.setEditorText` / paste) on the active draft session. */
+export function useDraftExtensionEditor(enabled = true): {
+  sessionId: string | null;
+  editorOps: readonly PiExtensionEditorOp[];
+} {
+  const draft = useSessionUIStore((state) => (enabled ? state.newSessionDraft : null));
+  const defaultDirectory = usePiSessionSnapshot(
+    (state) => (enabled ? resolveDraftDefaultDirectory(state.directory) : null),
+    undefined,
+    'chrome',
+  );
+  const entry = useDraftRuntimeStore((state) => (enabled ? state.entry : null));
+  const own = enabled ? matchOwnDraftEntry(entry, draft, defaultDirectory) : null;
+  const ready = own && own.status === 'ready' && own.sessionId ? own : null;
+  return {
+    sessionId: ready?.sessionId ?? null,
+    editorOps: ready?.editorOps.length ? ready.editorOps : NO_DRAFT_EDITOR_OPS,
   };
 }
 

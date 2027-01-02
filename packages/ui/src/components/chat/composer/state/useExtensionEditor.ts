@@ -2,6 +2,8 @@ import React from 'react';
 
 import { getPiSessionStore } from '@/apps/pi-session-store';
 import { piClient } from '@/lib/pi/client';
+import { consumeDraftEditorOps } from '@/plugins/draftRuntimeState';
+import { useDraftExtensionEditor } from '@/plugins/useDraftRuntime';
 import { usePiSessionSnapshot } from '@/sync/pi-session-context';
 import type { ComposerBox } from './useComposerBox';
 
@@ -35,6 +37,19 @@ export function useExtensionEditor(box: ComposerBox, text: string, sessionId: st
     else box.set(written, []);
     store.consumeExtensionEditor(sessionId, writes.at(-1)!.sequence);
   }, [box, lastWrite, sessionId]);
+
+  const draftEditor = useDraftExtensionEditor(sessionId === null);
+  const lastDraftWrite = draftEditor.editorOps.at(-1)?.sequence;
+  React.useEffect(() => {
+    if (sessionId !== null || !draftEditor.sessionId || lastDraftWrite === undefined) return;
+    const writes = draftEditor.editorOps;
+    if (writes.length === 0) return;
+    const whole = writes.map((write) => write.mode !== 'paste').lastIndexOf(true);
+    const written = writes.slice(Math.max(whole, 0)).map((write) => write.text).join('');
+    if (whole === -1) box.insert(written);
+    else box.set(written, []);
+    consumeDraftEditorOps(draftEditor.sessionId, writes.at(-1)!.sequence);
+  }, [box, draftEditor.editorOps, draftEditor.sessionId, lastDraftWrite, sessionId]);
 
   const followed = usePiSessionSnapshot(
     (state) => Boolean(sessionId && state.reducer.bySession.get(sessionId)?.extensionDraftTracked),

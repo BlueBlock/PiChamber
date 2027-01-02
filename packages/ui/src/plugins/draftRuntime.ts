@@ -1,6 +1,7 @@
 import { getPiSessionStore } from '@/apps/pi-session-store';
 import { piClient } from '@/lib/pi/client';
 import type { PiComposerControl, PiSessionEvent } from '@/lib/pi/protocol';
+import { appendExtensionEditorOp, applyExtensionPanelEvent, extensionPanelsFromSnapshot } from '@/lib/pi/reducers/extensionReducers';
 import { fetchPiRuntimeHealth } from '@/lib/pi/transport';
 import type { PiModelRef, PiThinkingLevel } from '@/lib/pi/types';
 import { getRuntimeKey } from '@/lib/runtime-switch';
@@ -21,7 +22,7 @@ import {
   unsendPicks,
   valueIn,
 } from './draftPicks';
-import { getEntry, patchEntry, setEntry } from './draftRuntimeState';
+import { getEntry, NO_DRAFT_EDITOR_OPS, NO_DRAFT_PANELS, patchEntry, setEntry } from './draftRuntimeState';
 import { controlHasValue, type ControlValue } from './extensionControls';
 import { rememberControls } from './rememberedControls';
 
@@ -99,7 +100,7 @@ const cancelWork = () => {
 const expireEntry = () => {
   const entry = getEntry();
   if (!entry) return;
-  patchEntry({ status: 'expired', sessionId: null, dialogs: [] });
+  patchEntry({ status: 'expired', sessionId: null, dialogs: [], panels: NO_DRAFT_PANELS, editorOps: NO_DRAFT_EDITOR_OPS });
   unsendPicks(entry.draftId);
 };
 
@@ -153,12 +154,23 @@ const applyDraftEvent = (event: PiSessionEvent) => {
     case 'extension.dialog.dismiss':
       dismissDraftDialog(entry.sessionId, event.payload.requestId);
       return;
+    case 'extension.panel': {
+      const panels = applyExtensionPanelEvent(entry.panels, event.payload);
+      if (panels) patchEntry({ panels });
+      return;
+    }
+    case 'extension.editor':
+      patchEntry({ editorOps: appendExtensionEditorOp(entry.editorOps, event.payload, event.sequence) });
+      return;
     case 'session.snapshot': {
       if (event.payload.snapshot.extensionDialogs) {
         const hadDialogs = entry.dialogs.length > 0;
         const nextDialogs = [...event.payload.snapshot.extensionDialogs];
         patchEntry({ dialogs: nextDialogs });
         if (hadDialogs && nextDialogs.length === 0) rearmPendingPickTimeouts(entry.draftId);
+      }
+      if (event.payload.snapshot.extensionPanels) {
+        patchEntry({ panels: extensionPanelsFromSnapshot(event.payload.snapshot.extensionPanels) });
       }
       if (event.payload.snapshot.lifecycle === 'busy' && event.payload.snapshot.command) {
         noteDraftCommandStarted(entry.draftId, event.payload.snapshot.command);
@@ -190,7 +202,15 @@ const applyDraftEvent = (event: PiSessionEvent) => {
       // go of it without discarding it.
       if (event.payload.state !== 'busy') return;
       dropSentPicks(entry.draftId);
-      patchEntry({ status: 'failed', sessionId: null, dialogs: [], failedAt: undefined, turnStarted: true });
+      patchEntry({
+        status: 'failed',
+        sessionId: null,
+        dialogs: [],
+        panels: NO_DRAFT_PANELS,
+        editorOps: NO_DRAFT_EDITOR_OPS,
+        failedAt: undefined,
+        turnStarted: true,
+      });
       return;
     case 'session.deleted':
       // Idled out (the draft sat unused) or disposed by the daemon.
@@ -261,6 +281,8 @@ export const ensureDraftRuntime = async ({ draftId, directory }: DraftRuntimeTar
     sessionId: null,
     controls: sameDraft ? current.controls : null,
     dialogs: [],
+    panels: NO_DRAFT_PANELS,
+    editorOps: NO_DRAFT_EDITOR_OPS,
     model: null,
     thinking: null,
   });
@@ -273,7 +295,7 @@ export const ensureDraftRuntime = async ({ draftId, directory }: DraftRuntimeTar
       patchEntry({ status: 'failed', failedAt: Date.now(), unsupported: health.state === 'ready' });
       return;
     }
-    const { session, extensionControls = [], extensionDialogs = [], lastSequence } = await piClient.createSession(
+    const { session, extensionControls = [], extensionDialogs = [], extensionPanels = [], lastSequence } = await piClient.createSession(
       { cwd: directory, draft: true, ...composerSelection() },
       { directory, runtimeKey },
     );
@@ -286,6 +308,8 @@ export const ensureDraftRuntime = async ({ draftId, directory }: DraftRuntimeTar
       sessionId: session.id,
       controls: [],
       dialogs: [...extensionDialogs],
+      panels: extensionPanelsFromSnapshot(extensionPanels),
+      editorOps: NO_DRAFT_EDITOR_OPS,
       model: session.model ?? null,
       thinking: session.thinking ?? null,
     });

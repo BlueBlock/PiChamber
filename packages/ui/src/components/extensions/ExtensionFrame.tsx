@@ -4,6 +4,7 @@ import { useThemeSystem } from '@/contexts/useThemeSystem';
 import { parseExtensionCommandName } from '@/lib/pi/extension-command';
 import { EXTENSION_ITEM_ID_PATTERN, EXTENSION_PANEL_ID_PATTERN } from '@/lib/pi/extension-ui';
 import { cn } from '@/lib/utils';
+import { draftRuntimeDirectory } from '@/plugins/draftRuntimeState';
 import { useSessionDirectory } from '@/sync/sync-context';
 import { VISUAL_MESSAGE_KEY, buildVisualDocument, canOpenLink, pageUserActive, readVisualTheme } from '@/plugins/visuals/document';
 import { contentKey } from '@/lib/hash';
@@ -84,7 +85,8 @@ export const ExtensionFrame: React.FC<ExtensionFrameProps> = ({
     onOpenPanel,
     className,
 }) => {
-    const directory = useSessionDirectory(sessionId);
+    const sessionDirectory = useSessionDirectory(sessionId);
+    const directory = draftRuntimeDirectory(sessionId) ?? sessionDirectory;
     const { srcDoc, seeded } = usePage(html, { data, item });
     const hostRef = React.useRef<HTMLDivElement | null>(null);
     const near = useNearViewport(hostRef);

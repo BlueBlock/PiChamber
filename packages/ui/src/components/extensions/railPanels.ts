@@ -1,5 +1,6 @@
 import React from 'react';
 
+import type { ExtensionPanel } from '@/lib/pi/extension-blocks';
 import type { PiReducerSessionState } from '@/lib/pi/reducers/reducerTypes';
 import { EXTENSION_PANEL_MODE, buildRailPanels, type RailPanels } from '@/lib/surfaces/panels';
 import { getNativeRailPanels } from '@/plugins/registry';
@@ -22,15 +23,16 @@ export const showingRailPanel = (
   return tab?.mode === EXTENSION_PANEL_MODE && tab.targetPath ? { railId: tab.targetPath, label: tab.label ?? null } : null;
 };
 
-/** The rail's panels for a session, outside React (the digit shortcut). */
+/** The rail's panels for a session (or live draft panels), outside React (the digit shortcut). */
 export const selectRailPanels = (
   session: PiReducerSessionState | undefined,
   railOrder: readonly string[],
   hidden: readonly string[],
   showing: RailShowing,
+  draftPanels?: ReadonlyMap<string, ExtensionPanel>,
 ): RailPanels => buildRailPanels({
   native: getNativeRailPanels(session),
-  live: [...(session?.extensionPanels?.values() ?? [])],
+  live: [...((session?.extensionPanels ?? draftPanels)?.values() ?? [])],
   railOrder,
   hidden,
   showing,

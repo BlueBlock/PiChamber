@@ -1,11 +1,16 @@
 import { create } from 'zustand';
 
+import type { ExtensionPanel } from '@/lib/pi/extension-blocks';
 import type { PiComposerControl, PiExtensionDialogPayload } from '@/lib/pi/protocol';
+import type { PiExtensionEditorOp } from '@/lib/pi/reducers/reducerTypes';
 import type { PiModelRef, PiThinkingLevel } from '@/lib/pi/types';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import type { ControlValue } from './extensionControls';
 
 export type DraftRuntimeStatus = 'starting' | 'ready' | 'failed' | 'expired';
+
+export const NO_DRAFT_PANELS: ReadonlyMap<string, ExtensionPanel> = new Map();
+export const NO_DRAFT_EDITOR_OPS: readonly PiExtensionEditorOp[] = [];
 
 interface DraftRuntimeEntry {
   draftId: string;
@@ -17,6 +22,10 @@ interface DraftRuntimeEntry {
   controls: PiComposerControl[] | null;
   /** Blocking extension dialogs waiting for an answer on this draft session. */
   dialogs: PiExtensionDialogPayload[];
+  /** Live extension panels declared on this draft session (never persisted). */
+  panels: ReadonlyMap<string, ExtensionPanel>;
+  /** Pending editor text writes (`ctx.ui.setEditorText` / paste) for the draft composer. */
+  editorOps: readonly PiExtensionEditorOp[];
   model: PiModelRef | null;
   thinking: PiThinkingLevel | null;
   /** When the start failed; a new attempt waits `DRAFT_FAILURE_BACKOFF_MS`. */
@@ -72,10 +81,23 @@ export const patchEntry = (patch: Partial<DraftRuntimeEntry>) => {
 };
 
 /** The draft session's folder when `sessionId` matches the active draft runtime. */
-export const draftDialogDirectory = (sessionId: string): string | undefined => {
+export const draftRuntimeDirectory = (sessionId: string | null | undefined): string | undefined => {
+  if (!sessionId) return undefined;
   const entry = getEntry();
   if (!entry || entry.sessionId !== sessionId || entry.runtimeKey !== getRuntimeKey()) return undefined;
   return entry.directory && entry.directory !== 'global' ? entry.directory : undefined;
+};
+
+/** Alias retained for existing dialog callers. */
+export const draftDialogDirectory = draftRuntimeDirectory;
+
+/** Drop draft editor ops already applied to the composer up through `sequence`. */
+export const consumeDraftEditorOps = (sessionId: string, sequence: number): void => {
+  const entry = getEntry();
+  if (!entry || entry.sessionId !== sessionId || entry.editorOps.length === 0) return;
+  const remaining = entry.editorOps.filter((op) => op.sequence > sequence);
+  if (remaining.length === entry.editorOps.length) return;
+  patchEntry({ editorOps: remaining.length > 0 ? remaining : NO_DRAFT_EDITOR_OPS });
 };
 
 /** Restarts a draft session the daemon no longer has. */

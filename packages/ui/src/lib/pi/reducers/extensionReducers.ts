@@ -1,5 +1,5 @@
 import type { PiEventPayloads } from '../protocol';
-import type { PiReducerSessionState, PiReducerState } from './reducerTypes';
+import type { PiExtensionEditorOp, PiReducerSessionState, PiReducerState } from './reducerTypes';
 import { nextExtensionFeedId, withSession } from './reducerHelpers';
 import type { PiSessionId } from '../types';
 import { parseExtensionPanel, type ExtensionPanel } from '../extension-blocks';
@@ -32,6 +32,33 @@ export const reduceExtensionControl = (
 };
 
 /**
+ * Pure panel update shared by normal sessions and draft runtimes. Returns the
+ * updated map, or null when the event is malformed or misses its base HTML.
+ */
+export const applyExtensionPanelEvent = (
+  current: ReadonlyMap<string, ExtensionPanel> | undefined,
+  payload: PiEventPayloads['extension.panel'],
+): Map<string, ExtensionPanel> | null => {
+  if (payload.removed) {
+    return withEntry(current ? new Map(current) : undefined, payload.id, undefined);
+  }
+  const parsed = parseExtensionPanel(payload.panel);
+  if (!parsed) return null;
+  const previous = current?.get(parsed.id);
+  let panel = parsed;
+  if (payload.keepBody && previous) {
+    // A header-only event parses with no page or data of its own.
+    panel = { ...parsed, blocks: previous.blocks, html: previous.html, data: previous.data };
+  } else if (payload.keepHtml) {
+    // Without the page (this client missed it), there is nothing to draw
+    // the data with: wait for the next snapshot.
+    if (previous?.html === undefined) return null;
+    panel = { ...parsed, blocks: [], html: previous.html };
+  }
+  return withEntry(current ? new Map(current) : undefined, panel.id, panel);
+};
+
+/**
  * Apply one `extension.panel` event: the whole panel, its header with
  * `keepBody` (the body this client has stays, same reference, so readers of
  * the body do not re-render), new `data` with `keepHtml` (the page stays),
@@ -41,24 +68,8 @@ export const reduceExtensionPanel = (
   session: PiReducerSessionState,
   payload: PiEventPayloads['extension.panel'],
 ): void => {
-  if (payload.removed) {
-    session.extensionPanels = withEntry(session.extensionPanels, payload.id, undefined);
-    return;
-  }
-  const parsed = parseExtensionPanel(payload.panel);
-  if (!parsed) return;
-  const previous = session.extensionPanels?.get(parsed.id);
-  let panel = parsed;
-  if (payload.keepBody && previous) {
-    // A header-only event parses with no page or data of its own.
-    panel = { ...parsed, blocks: previous.blocks, html: previous.html, data: previous.data };
-  } else if (payload.keepHtml) {
-    // Without the page (this client missed it), there is nothing to draw
-    // the data with: wait for the next snapshot.
-    if (previous?.html === undefined) return;
-    panel = { ...parsed, blocks: [], html: previous.html };
-  }
-  session.extensionPanels = withEntry(session.extensionPanels, panel.id, panel);
+  const next = applyExtensionPanelEvent(session.extensionPanels, payload);
+  if (next) session.extensionPanels = next;
 };
 
 export const extensionPanelsFromSnapshot = (list: readonly unknown[]): Map<string, ExtensionPanel> => new Map(
@@ -105,13 +116,21 @@ export const reduceExtensionNotify = (
   session.extensionNotices = [...session.extensionNotices, notice].slice(-MAX_NOTICES);
 };
 
-export const reduceExtensionEditor = (
-  session: PiReducerSessionState,
+export const appendExtensionEditorOp = (
+  current: readonly PiExtensionEditorOp[] | undefined,
   { text, mode = 'set' }: PiEventPayloads['extension.editor'],
   sequence: number,
+): PiExtensionEditorOp[] => {
+  const earlier = mode === 'set' ? [] : current ?? [];
+  return [...earlier, { text, mode, sequence }].slice(-MAX_EDITOR_OPS);
+};
+
+export const reduceExtensionEditor = (
+  session: PiReducerSessionState,
+  payload: PiEventPayloads['extension.editor'],
+  sequence: number,
 ): void => {
-  const earlier = mode === 'set' ? [] : session.extensionEditorOps ?? [];
-  session.extensionEditorOps = [...earlier, { text, mode, sequence }].slice(-MAX_EDITOR_OPS);
+  session.extensionEditorOps = appendExtensionEditorOp(session.extensionEditorOps, payload, sequence);
 };
 
 export const reduceExtensionError = (
