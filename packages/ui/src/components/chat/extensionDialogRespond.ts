@@ -2,7 +2,7 @@ import { getPiSessionStore } from '@/apps/pi-session-store';
 import { PiRequestError, piClient } from '@/lib/pi/client';
 import { getRuntimeKey } from '@/lib/runtime-switch';
 import { dismissDraftDialog } from '@/plugins/draftRuntime';
-import { draftDialogDirectory } from '@/plugins/draftRuntimeState';
+import { draftRuntimeDirectory } from '@/plugins/draftRuntimeState';
 
 /** What a client sends for a blocking extension dialog. */
 export type DialogAnswer = {
@@ -28,7 +28,7 @@ const sessionDirectory = (sessionId: string): string | undefined => {
   const state = getPiSessionStore().getState();
   const directory = state.catalog.byId.get(sessionId)?.directory
     ?? state.reducer.bySession.get(sessionId)?.directory
-    ?? draftDialogDirectory(sessionId);
+    ?? draftRuntimeDirectory(sessionId);
   return directory && directory !== 'global' ? directory : undefined;
 };
 

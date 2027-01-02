@@ -88,9 +88,6 @@ export const draftRuntimeDirectory = (sessionId: string | null | undefined): str
   return entry.directory && entry.directory !== 'global' ? entry.directory : undefined;
 };
 
-/** Alias retained for existing dialog callers. */
-export const draftDialogDirectory = draftRuntimeDirectory;
-
 /** Drop draft editor ops already applied to the composer up through `sequence`. */
 export const consumeDraftEditorOps = (sessionId: string, sequence: number): void => {
   const entry = getEntry();
