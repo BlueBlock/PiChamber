@@ -74,19 +74,23 @@ export const ExtensionPanelSurface: React.FC<ExtensionPanelSurfaceProps> = ({ se
     const open = useExtensionPanelOpener();
     const loaded = useSessionLoaded(sessionId);
     const hibernated = useSessionHibernated(sessionId);
-    const [waking, setWaking] = React.useState(false);
+    const [wakingSessionId, setWakingSessionId] = React.useState<string | null>(null);
+    const waking = Boolean(sessionId && wakingSessionId === sessionId);
     const railId = extensionRailId(panelId);
     const selectedId = useSelectedPanelItem(sessionId, railId);
     const messageId = `extension-panel:${panelId}`;
 
     React.useEffect(() => {
-        if (!hibernated) setWaking(false);
-    }, [hibernated, sessionId]);
+        if (!hibernated && wakingSessionId === sessionId) setWakingSessionId(null);
+    }, [hibernated, sessionId, wakingSessionId]);
 
     const handleWake = React.useCallback(() => {
         if (!sessionId || waking) return;
-        setWaking(true);
-        void getPiSessionStore().reloadSession(sessionId).catch(() => {}).finally(() => setWaking(false));
+        const targetSessionId = sessionId;
+        setWakingSessionId(targetSessionId);
+        void getPiSessionStore().reloadSession(targetSessionId).catch(() => {}).finally(() => {
+            setWakingSessionId((current) => (current === targetSessionId ? null : current));
+        });
     }, [sessionId, waking]);
 
     const select = React.useCallback((itemId: string | null) => {

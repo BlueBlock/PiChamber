@@ -123,11 +123,12 @@ function useSessionItems(sessionId: string | null, directory: string | null | un
     sessionId ?? '',
   );
   const [clicks, setClicks] = React.useState<Clicks>(new Map());
-  const [waking, setWaking] = React.useState(false);
+  const [wakingSessionId, setWakingSessionId] = React.useState<string | null>(null);
+  const waking = Boolean(sessionId && wakingSessionId === sessionId);
 
   React.useEffect(() => {
-    if (!hibernated) setWaking(false);
-  }, [hibernated, sessionId]);
+    if (!hibernated && wakingSessionId === sessionId) setWakingSessionId(null);
+  }, [hibernated, sessionId, wakingSessionId]);
 
   // Auto-wake a visible hibernated session with controls when returning to the window.
   React.useEffect(() => {
@@ -155,8 +156,11 @@ function useSessionItems(sessionId: string | null, directory: string | null | un
     if (hibernated) {
       return extensionItem(control, undefined, waking, () => {
         if (!sessionId || waking) return;
-        setWaking(true);
-        void getPiSessionStore().reloadSession(sessionId).catch(() => {}).finally(() => setWaking(false));
+        const targetSessionId = sessionId;
+        setWakingSessionId(targetSessionId);
+        void getPiSessionStore().reloadSession(targetSessionId).catch(() => {}).finally(() => {
+          setWakingSessionId((current) => (current === targetSessionId ? null : current));
+        });
       }, true);
     }
     return extensionItem(control, click?.value, Boolean(click), (value) => {

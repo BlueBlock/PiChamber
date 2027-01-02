@@ -365,7 +365,7 @@ export const ContextPanelRail: React.FC = () => {
           count={panel.count}
           onSelect={() => {
             if (isHibernatedPanel && sessionId) void getPiSessionStore().reloadSession(sessionId).catch(() => {});
-            openContextRailPanel(directory, panel.railId, panel.label);
+            openContextRailPanel(directory, panel.railId, panel.label, { toggle: !isHibernatedPanel });
           }}
           // One this session does not run is here only for its open tab, so it
           // is closed: hidden, it would leave no row to bring it back from.

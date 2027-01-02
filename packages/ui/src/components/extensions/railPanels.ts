@@ -15,7 +15,7 @@ let adaptiveExtensionRailLimit = MAX_EXTENSION_RAIL_ITEMS;
 const adaptiveLimitListeners = new Set<() => void>();
 
 /** Last measured extension slot budget published by `ContextPanelRail`. */
-export const getAdaptiveExtensionRailLimit = (): number => adaptiveExtensionRailLimit;
+const getAdaptiveExtensionRailLimit = (): number => adaptiveExtensionRailLimit;
 
 export const setAdaptiveExtensionRailLimit = (limit: number): void => {
   if (adaptiveExtensionRailLimit === limit) return;
@@ -30,7 +30,7 @@ const subscribeAdaptiveLimit = (listener: () => void) => {
   };
 };
 
-export const useAdaptiveExtensionRailLimit = (): number =>
+const useAdaptiveExtensionRailLimit = (): number =>
   React.useSyncExternalStore(subscribeAdaptiveLimit, getAdaptiveExtensionRailLimit, () => MAX_EXTENSION_RAIL_ITEMS);
 
 /**
