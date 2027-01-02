@@ -83,6 +83,7 @@ const EVENT_PAYLOADS = new Map(Object.entries({
     ...pick(payload, { runStartedAt: wholeNumber, serverNow: wholeNumber }),
   }),
   'session.deleted': () => ({}),
+  'session.hibernated': ({ reason }) => (reason === 'idle' ? { reason } : null),
   'session.updated': (payload) => {
     const title = stringUpTo(256)(string(payload.title)?.trim());
     return title ? { title } : null;

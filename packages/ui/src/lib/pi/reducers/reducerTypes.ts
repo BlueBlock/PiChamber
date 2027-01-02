@@ -132,6 +132,13 @@ export interface PiReducerSessionState {
   extensionControls?: Map<string, PiComposerControl>;
   /** Rail panels extensions declared (`pichamber.panel`), parsed, by id. */
   extensionPanels?: Map<string, ExtensionPanel>;
+  /** Set when the daemon unloaded an idle persisted session; keeps the last
+   *  panels and composer controls dimmed in place until the session wakes. */
+  hibernated?: {
+    reason: 'idle';
+    panels: Map<string, ExtensionPanel>;
+    controls: Map<string, PiComposerControl>;
+  };
   /** Live extension widgets (`ctx.ui.setWidget`). Key → lines + placement. */
   extensionWidgets: Map<string, { lines: string[]; placement: 'aboveEditor' | 'belowEditor' }>;
   /** Blocking extension dialogs awaiting a user answer, in arrival order. */

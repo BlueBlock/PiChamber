@@ -65,6 +65,7 @@ const reduceSnapshot = (
   session: PiReducerSessionState,
   { snapshot }: PiEventPayloads['session.snapshot'],
 ): void => {
+  session.hibernated = undefined;
   session.lifecycle = snapshot.lifecycle ?? (snapshot.isStreaming ? 'busy' : 'idle');
   if (snapshot.model) session.model = snapshot.model;
   if (snapshot.thinking) session.thinking = snapshot.thinking;
@@ -83,6 +84,7 @@ const reduceSnapshot = (
 const leavesSessionAsItIs = (session: PiReducerSessionState | undefined, event: PiSessionEvent): boolean => (
   event.name === 'session.openUrl'
   || event.name === 'session.archive'
+  || (event.name === 'session.hibernated' && !session)
   || (event.name === 'extension.notify'
     && Boolean(event.payload.id)
     && session?.extensionNotices.some((notice) => notice.id === event.payload.id) === true)
@@ -92,7 +94,16 @@ const leavesSessionAsItIs = (session: PiReducerSessionState | undefined, event: 
 const reduceEvent = (session: PiReducerSessionState, event: PiSessionEvent): void => {
   switch (event.name) {
     case 'session.snapshot': return reduceSnapshot(session, event.payload);
-    case 'session.lifecycle': return reduceLifecycle(session, event.payload);
+    case 'session.hibernated':
+      session.hibernated = {
+        reason: event.payload.reason,
+        panels: new Map(session.extensionPanels),
+        controls: new Map(session.extensionControls),
+      };
+      return;
+    case 'session.lifecycle':
+      if (event.payload.state === 'busy' || event.payload.state === 'retry') session.hibernated = undefined;
+      return reduceLifecycle(session, event.payload);
     case 'session.queue': session.queue = event.payload; return;
     case 'session.model':
       session.model = event.payload.model;
@@ -104,11 +115,15 @@ const reduceEvent = (session: PiReducerSessionState, event: PiSessionEvent): voi
     case 'session.error': return reduceError(session, event.payload.code, event.payload.message);
     case 'session.interrupted': return reduceInterrupted(session, event.payload.streaming);
 
-    case 'assistant.message.start': return reduceMessageStart(session, event.payload);
+    case 'assistant.message.start':
+      session.hibernated = undefined;
+      return reduceMessageStart(session, event.payload);
     case 'assistant.message.delta': return reduceDelta(session, event.payload, 'text');
     case 'assistant.thinking.delta': return reduceDelta(session, event.payload, 'thinking');
     case 'assistant.message.end': return reduceMessageEnd(session, event.payload);
-    case 'session.tool.start': return reduceTool(session, 'start', event.payload);
+    case 'session.tool.start':
+      session.hibernated = undefined;
+      return reduceTool(session, 'start', event.payload);
     case 'session.tool.update': return reduceTool(session, 'update', event.payload);
     case 'session.tool.end': return reduceTool(session, 'end', event.payload);
 
@@ -124,8 +139,12 @@ const reduceEvent = (session: PiReducerSessionState, event: PiSessionEvent): voi
     case 'extension.editor.track': session.extensionDraftTracked = event.payload.enabled || undefined; return;
     case 'extension.title': session.extensionTitle = event.payload.title; return;
     case 'extension.status': return reduceExtensionStatus(session, event.payload);
-    case 'extension.control': return reduceExtensionControl(session, event.payload);
-    case 'extension.panel': return reduceExtensionPanel(session, event.payload);
+    case 'extension.control':
+      if (!event.payload.removed) session.hibernated = undefined;
+      return reduceExtensionControl(session, event.payload);
+    case 'extension.panel':
+      if (!event.payload.removed) session.hibernated = undefined;
+      return reduceExtensionPanel(session, event.payload);
     case 'extension.widget': return reduceExtensionWidget(session, event.payload);
     case 'extension.dialog': return reduceExtensionDialog(session, event.payload);
     case 'extension.dialog.dismiss': return reduceExtensionDialogDismiss(session, event.payload.requestId);

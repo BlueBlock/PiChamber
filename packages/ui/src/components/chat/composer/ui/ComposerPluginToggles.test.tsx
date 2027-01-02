@@ -227,3 +227,22 @@ test('on phones one button opens a sheet with a row for each', async () => {
   expect([useUIStore.getState().settingsPage, useUIStore.getState().isSettingsDialogOpen]).toEqual(['plugins', true]);
   expect(wholePage.text()).not.toContain('Composer controls');
 });
+
+test('keeps extension controls dimmed in place on idle hibernation and wakes the session on click', async () => {
+  await show();
+  await declare(plan(true));
+  expect(pills()).toContain('Plan on');
+
+  await settle(async () => {
+    await pi.emit('session.hibernated', 's1', { reason: 'idle' });
+    await pi.emit('extension.control', 's1', { id: 'plan', removed: true });
+  });
+  const dimmed = page.select('[data-extension-control="plan"]')[0]!;
+  expect(dimmed.getAttribute('data-hibernated')).toBe('true');
+
+  const beforeGets = pi.inputs.get('getSession')?.length ?? 0;
+  await click('Plan');
+  await settle(20);
+  expect((pi.inputs.get('getSession')?.length ?? 0)).toBeGreaterThan(beforeGets);
+  expect(page.select('[data-extension-control="plan"][data-hibernated="true"]')).toHaveLength(0);
+});

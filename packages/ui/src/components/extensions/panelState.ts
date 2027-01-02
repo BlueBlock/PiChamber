@@ -23,7 +23,12 @@ const matchingDraftEntry = (sessionId: string | null | undefined) => {
  */
 export const useSessionExtensionPanels = (sessionId: string | null | undefined): ReadonlyMap<string, ExtensionPanel> => {
   const reducerPanels = usePiSessionSnapshot(
-    (state) => (sessionId ? state.reducer.bySession.get(sessionId)?.extensionPanels : undefined),
+    (state) => {
+      const session = sessionId ? state.reducer.bySession.get(sessionId) : undefined;
+      if (!session) return undefined;
+      if (session.extensionPanels?.size) return session.extensionPanels;
+      return session.hibernated?.panels ?? session.extensionPanels;
+    },
     (a, b) => a === b,
     sessionId ? `session:${sessionId}` : 'chrome',
   );
@@ -37,13 +42,21 @@ export const useSessionExtensionPanels = (sessionId: string | null | undefined):
   return reducerPanels ?? draftPanels ?? NO_PANELS;
 };
 
+/** True while this session was unloaded by the daemon after being idle. */
+export const useSessionHibernated = (sessionId: string | null | undefined): boolean => usePiSessionSnapshot(
+  (state) => Boolean(sessionId && state.reducer.bySession.get(sessionId)?.hibernated),
+  (a, b) => a === b,
+  sessionId ? `session:${sessionId}` : 'chrome',
+);
+
 /** Non-React lookup of one live panel from the session reducer or active draft runtime. */
 export const getLiveExtensionPanel = (
   sessionId: string | null | undefined,
   panelId: string | null | undefined,
 ): ExtensionPanel | null => {
   if (!sessionId || !panelId) return null;
-  const reducerPanel = getPiSessionStore().getState().reducer.bySession.get(sessionId)?.extensionPanels?.get(panelId);
+  const session = getPiSessionStore().getState().reducer.bySession.get(sessionId);
+  const reducerPanel = session?.extensionPanels?.get(panelId) ?? session?.hibernated?.panels.get(panelId);
   if (reducerPanel) return reducerPanel;
   const draft = matchingDraftEntry(sessionId);
   return draft?.status === 'ready' ? draft.panels.get(panelId) ?? null : null;

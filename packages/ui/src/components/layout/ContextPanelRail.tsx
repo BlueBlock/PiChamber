@@ -3,8 +3,10 @@ import { DndContext, MouseSensor, TouchSensor, closestCenter, useSensor, useSens
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
+import { getPiSessionStore } from '@/apps/pi-session-store';
 import { Icon } from '@/components/icon/Icon';
 import type { IconName } from '@/components/icon/icons';
+import { useSessionHibernated } from '@/components/extensions/panelState';
 import {
   setAdaptiveExtensionRailLimit,
   showingRailPanel,
@@ -26,6 +28,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useContextUsage } from '@/hooks/useContextUsage';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
+import { onWindowReturn } from '@/lib/onWindowReturn';
 import { getEffectiveShortcutPrefix, isShortcutPrefixHeld } from '@/lib/shortcuts';
 import {
   MAX_EXTENSION_RAIL_ITEMS,
@@ -110,6 +113,8 @@ const RailButton: React.FC<{
   label: string;
   description: string;
   active: boolean;
+  /** Dimmed in place while the owning session is hibernated after being idle. */
+  dimmed?: boolean;
   /** Its place on the rail while the shortcut's keys are held. */
   number: number | null;
   count?: number;
@@ -126,7 +131,7 @@ const RailButton: React.FC<{
     content: React.ReactNode;
   };
   onSelect: () => void;
-}> = ({ id, icon, label, description, active, number, count = 0, countLabel, dot, gauge, tooltip, menu, dropdown, onSelect }) => {
+}> = ({ id, icon, label, description, active, dimmed, number, count = 0, countLabel, dot, gauge, tooltip, menu, dropdown, onSelect }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
   const triggerButton = (
     <button
@@ -136,11 +141,13 @@ const RailButton: React.FC<{
       onClick={dropdown ? undefined : onSelect}
       aria-label={count > 0 ? `${label}, ${countLabel ?? count}` : label}
       aria-pressed={active}
+      data-hibernated={dimmed ? 'true' : undefined}
       className={cn(
         'flex h-9 w-9 touch-none select-none items-center justify-center rounded-lg transition-colors',
         active
           ? 'selected-raised'
           : 'text-muted-foreground hover:bg-interactive-hover hover:text-foreground',
+        dimmed && 'opacity-50 grayscale hover:opacity-80',
       )}
     >
       {gauge ?? <Icon name={icon} className="size-[18px]" />}
@@ -247,7 +254,23 @@ export const ContextPanelRail: React.FC = () => {
   const percentage = usage?.percentage ?? null;
   const activeTab = panelState?.isOpen ? panelState.tabs.find((tab) => tab.id === panelState.activeTabId) : undefined;
   const widgets = useUnseenWidgets(sessionId, activeTab?.mode === 'extensions');
+  const sessionHibernated = useSessionHibernated(sessionId);
   const { extensions: loadedExtensions } = useLoadedExtensions(directory || undefined);
+
+  // Automatically wake the visible selected session on window return when it
+  // has dimmed hibernated extension UI or an open extension panel tab.
+  React.useEffect(() => {
+    if (!sessionId || !sessionHibernated) return;
+    return onWindowReturn(() => {
+      const current = getPiSessionStore().getState().reducer.bySession.get(sessionId);
+      const hasDimmedUi = Boolean(
+        current?.hibernated && (current.hibernated.panels.size > 0 || current.hibernated.controls.size > 0),
+      );
+      if (hasDimmedUi || activeTab?.mode === 'extension-panel') {
+        void getPiSessionStore().reloadSession(sessionId).catch(() => {});
+      }
+    });
+  }, [activeTab?.mode, sessionHibernated, sessionId]);
 
   const navRef = React.useRef<HTMLElement | null>(null);
   const [overflowMenuOpen, setOverflowMenuOpen] = React.useState(false);
@@ -327,18 +350,23 @@ export const ContextPanelRail: React.FC = () => {
     const number = showNumbers && index < 10 ? index + 1 : null;
     if (item.kind === 'panel') {
       const { panel } = item;
+      const isHibernatedPanel = Boolean(sessionId && sessionHibernated && !panel.native && !panel.absent);
       return (
         <RailButton
           key={panel.railId}
           id={panel.railId}
           icon={panel.icon}
           label={panel.label}
-          description={panel.description}
+          description={isHibernatedPanel ? 'Session paused (idle) · Click to wake' : panel.description}
           active={activeTab?.mode === 'extension-panel' && activeTab.targetPath === panel.railId}
+          dimmed={isHibernatedPanel}
           number={number}
-          dot={panel.attention}
+          dot={isHibernatedPanel ? null : panel.attention}
           count={panel.count}
-          onSelect={() => openContextRailPanel(directory, panel.railId, panel.label)}
+          onSelect={() => {
+            if (isHibernatedPanel && sessionId) void getPiSessionStore().reloadSession(sessionId).catch(() => {});
+            openContextRailPanel(directory, panel.railId, panel.label);
+          }}
           // One this session does not run is here only for its open tab, so it
           // is closed: hidden, it would leave no row to bring it back from.
           menu={panel.absent ? (
@@ -391,7 +419,12 @@ export const ContextPanelRail: React.FC = () => {
                     <div key={panel.railId} className="flex items-center gap-0.5">
                       <DropdownMenuItem
                         className="min-w-0 flex-1"
-                        onClick={() => openContextRailPanel(directory, panel.railId, panel.label, { toggle: false })}
+                        onClick={() => {
+                          if (sessionId && sessionHibernated && !panel.native) {
+                            void getPiSessionStore().reloadSession(sessionId).catch(() => {});
+                          }
+                          openContextRailPanel(directory, panel.railId, panel.label, { toggle: false });
+                        }}
                       >
                         <Icon name={panel.icon} className="size-3.5 shrink-0 text-muted-foreground" />
                         <span className="min-w-0 flex-1 truncate">{panel.label}</span>

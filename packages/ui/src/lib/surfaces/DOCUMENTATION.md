@@ -48,9 +48,14 @@ All open in one tab mode, `extension-panel`, whose `targetPath` is the rail id
 the tab: a native panel's component, or `ExtensionPanelSurface` (the
 panel's blocks, list then detail, or its own page filling the tab, see
 `plugins/DOCUMENTATION.md`). Tabs are per folder and panels per
-session, so a tab can name a panel the open session does not have (removed
-by its extension, or opened in another session of the folder): it says "Not
-running in this session" with Close. Only the panel showing now (the
+session, so a tab can name a panel the open session does not have (removed by its extension, or opened in another
+session of the folder): it says "Not running in this session" with Close. When
+the daemon unloads a persisted session after its 5-minute idle timeout
+(`session.hibernated` with `reason: 'idle'`), the UI keeps the session's last
+panels and composer controls dimmed in place instead of vanishing or showing
+"Not running in this session": clicking a dimmed icon or pill, clicking "Wake
+session" in the open panel banner, or returning to the window (`onWindowReturn`
+for the selected session) wakes the session via `reloadSession`. Only the panel showing now (the
 active tab of an open context panel, `showingRailPanel` in
 `components/extensions/railPanels.ts`) keeps a rail item the session would
 not have, so a panel opened in one session does not follow you onto the rail

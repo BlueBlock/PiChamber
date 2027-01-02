@@ -154,6 +154,8 @@ export const createSessionResidency = ({
         await settleControls(sessionId);
       }
       if (runtime === active) remember();
+      const hibernated = !drafts.has(sessionId) && !isUrgent(sessionId) && !(await isFileAbsent(file));
+      if (hibernated) publish('session.hibernated', { reason: 'idle' }, sessionId, cwd);
       extensions.clearExtensionState(sessionId);
       toolRenderer.clearSession(sessionId);
       activity.of(sessionId).toolCalls.clear();

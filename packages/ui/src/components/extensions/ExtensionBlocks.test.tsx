@@ -273,6 +273,21 @@ describe('ExtensionPanelSurface', () => {
     test('draws nothing before the session is loaded', () => {
         expect(renderToStaticMarkup(<ExtensionPanelSurface sessionId="sess-unknown" panelId="crew" />)).toBe('');
     });
+
+    test('draws a calm wake banner over the dimmed last view when the session hibernated', () => {
+        loadSession('sess-hibernated');
+        const state = getPiSessionStore().getState().reducer.bySession.get('sess-hibernated')!;
+        state.hibernated = {
+            reason: 'idle',
+            panels: new Map([[CREW.id, CREW]]),
+            controls: new Map(),
+        };
+        const markup = renderToStaticMarkup(<ExtensionPanelSurface sessionId="sess-hibernated" panelId="crew" onClose={() => {}} />);
+        expect(markup).toContain('Session paused (idle)');
+        expect(markup).toContain('Wake session');
+        expect(markup).toContain('scout');
+        expect(markup).not.toContain('Not running in this session');
+    });
 });
 
 describe('open actions', () => {

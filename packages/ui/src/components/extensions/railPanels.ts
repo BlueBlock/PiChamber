@@ -53,14 +53,19 @@ export const selectRailPanels = (
   showing: RailShowing,
   draftPanels?: ReadonlyMap<string, ExtensionPanel>,
   maxExtensionRailItems = getAdaptiveExtensionRailLimit(),
-): RailPanels => buildRailPanels({
-  native: getNativeRailPanels(session),
-  live: [...((session?.extensionPanels ?? draftPanels)?.values() ?? [])],
-  railOrder,
-  hidden,
-  showing,
-  maxExtensionRailItems,
-});
+): RailPanels => {
+  const sessionPanels = session
+    ? (session.extensionPanels?.size ? session.extensionPanels : session.hibernated?.panels)
+    : draftPanels;
+  return buildRailPanels({
+    native: getNativeRailPanels(session),
+    live: [...(sessionPanels?.values() ?? [])],
+    railOrder,
+    hidden,
+    showing,
+    maxExtensionRailItems,
+  });
+};
 
 /** Count of available native panels for a session (used for rail slot budgeting). */
 export const useNativeRailPanelCount = (sessionId: string | null | undefined): number => {

@@ -1,7 +1,9 @@
 import * as React from 'react';
 
+import { getPiSessionStore } from '@/apps/pi-session-store';
 import { AnsiText } from '@/components/chat/AnsiText';
 import { useExtensionTextClass } from '@/components/chat/extension/custom/extensionPalette';
+import { useSessionHibernated } from '@/components/extensions/panelState';
 import { showingRailPanel, useRailPanels } from '@/components/extensions/railPanels';
 import { runSessionCommand } from '@/components/extensions/runCommand';
 import { Icon } from '@/components/icon/Icon';
@@ -33,6 +35,7 @@ export const ExtensionsSurface: React.FC<ExtensionsSurfaceProps> = ({ sessionId,
   const selectedSessionId = usePiSessionSnapshot((state) => state.selectedSessionId);
   const draftPanels = useDraftExtensionPanels(!sessionId && !selectedSessionId);
   const activeSessionId = sessionId ?? selectedSessionId ?? draftPanels.sessionId;
+  const sessionHibernated = useSessionHibernated(activeSessionId);
 
   // Pi-native `ctx.ui.setWidget` content only. Statuses belong to the composer
   // strip; PiChamber-only panels/apps are intentionally not rendered here yet.
@@ -141,7 +144,13 @@ export const ExtensionsSurface: React.FC<ExtensionsSurfaceProps> = ({ sessionId,
               panel={panel}
               hidden={hidden.includes(panel.railId)}
               onRail={railPanels.rail.some((entry) => entry.railId === panel.railId)}
+              hibernated={sessionHibernated && !panel.native && !panel.absent}
               directoryKey={directoryKey}
+              onWake={() => {
+                if (activeSessionId && sessionHibernated) {
+                  void getPiSessionStore().reloadSession(activeSessionId).catch(() => {});
+                }
+              }}
               onPromote={() => setRailOrder(promoteRailPanel(railOrder, visibleExtensionIds, panel.railId))}
             />
           ))}
@@ -267,13 +276,17 @@ const PanelRow: React.FC<{
   panel: RailPanelEntry;
   hidden: boolean;
   onRail: boolean;
+  hibernated: boolean;
   directoryKey: string;
+  onWake: () => void;
   onPromote: () => void;
 }> = ({
   panel,
   hidden,
   onRail,
+  hibernated,
   directoryKey,
+  onWake,
   onPromote,
 }) => {
   const openPanel = useUIStore((state) => state.openContextRailPanel);
@@ -282,13 +295,13 @@ const PanelRow: React.FC<{
   // Hidden and not running here: there is nothing to open.
   const canOpen = Boolean(directoryKey) && !(panel.absent && !onRail);
   const isOverflow = !hidden && !panel.absent && !onRail;
-  const status = hidden ? 'Hidden' : panel.absent ? 'Not running' : onRail ? '' : 'Rail is full';
+  const status = hidden ? 'Hidden' : panel.absent ? 'Not running' : hibernated ? 'Paused (idle)' : onRail ? '' : 'Rail is full';
   const content = (
     <>
-      <Icon name={panel.icon} aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="min-w-0 shrink-0 truncate typography-ui-label text-foreground">{panel.label}</span>
+      <Icon name={panel.icon} aria-hidden="true" className={cn('size-3.5 shrink-0 text-muted-foreground', hibernated && 'opacity-60')} />
+      <span className={cn('min-w-0 shrink-0 truncate typography-ui-label text-foreground', hibernated && 'text-muted-foreground')}>{panel.label}</span>
       {panel.badge ? <span className="min-w-0 truncate typography-micro text-muted-foreground">{panel.badge}</span> : null}
-      {panel.attention ? (
+      {!hibernated && panel.attention ? (
         <span
           aria-label={panel.attention === 'error' ? 'Needs attention' : 'Warning'}
           className={cn('size-1.5 shrink-0 rounded-full', panel.attention === 'error' ? 'bg-[var(--status-error)]' : 'bg-[var(--status-warning)]')}
@@ -303,7 +316,10 @@ const PanelRow: React.FC<{
       {canOpen ? (
         <button
           type="button"
-          onClick={() => openPanel(directoryKey, panel.railId, panel.label, { toggle: false })}
+          onClick={() => {
+            if (hibernated) onWake();
+            openPanel(directoryKey, panel.railId, panel.label, { toggle: false });
+          }}
           className={cn(rowClass, 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--interactive-focus-ring)]')}
         >
           {content}

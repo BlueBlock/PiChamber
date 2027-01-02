@@ -1,5 +1,6 @@
 import * as React from 'react';
 
+import { getPiSessionStore } from '@/apps/pi-session-store';
 import { Button } from '@/components/ui/button';
 import { findExtensionItem, type ExtensionItem } from '@/lib/pi/extension-blocks';
 import { extensionRailId } from '@/lib/surfaces/panels';
@@ -9,7 +10,13 @@ import { ItemDetailHeader } from './ExtensionItems';
 import { PanelBackBar } from './PanelBackBar';
 import { ExtensionFrame } from './ExtensionFrame';
 import { useExtensionPanelOpener } from './panelOpenerContext';
-import { usePanelSelection, useSelectedPanelItem, useSessionExtensionPanels, useSessionLoaded } from './panelState';
+import {
+    usePanelSelection,
+    useSelectedPanelItem,
+    useSessionExtensionPanels,
+    useSessionHibernated,
+    useSessionLoaded,
+} from './panelState';
 
 interface ExtensionPanelSurfaceProps {
     sessionId: string | null | undefined;
@@ -66,9 +73,21 @@ export const ExtensionPanelSurface: React.FC<ExtensionPanelSurfaceProps> = ({ se
     const panel = panels.get(panelId) ?? null;
     const open = useExtensionPanelOpener();
     const loaded = useSessionLoaded(sessionId);
+    const hibernated = useSessionHibernated(sessionId);
+    const [waking, setWaking] = React.useState(false);
     const railId = extensionRailId(panelId);
     const selectedId = useSelectedPanelItem(sessionId, railId);
     const messageId = `extension-panel:${panelId}`;
+
+    React.useEffect(() => {
+        if (!hibernated) setWaking(false);
+    }, [hibernated, sessionId]);
+
+    const handleWake = React.useCallback(() => {
+        if (!sessionId || waking) return;
+        setWaking(true);
+        void getPiSessionStore().reloadSession(sessionId).catch(() => {}).finally(() => setWaking(false));
+    }, [sessionId, waking]);
 
     const select = React.useCallback((itemId: string | null) => {
         if (sessionId) usePanelSelection.getState().select(sessionId, railId, itemId);
@@ -77,8 +96,42 @@ export const ExtensionPanelSurface: React.FC<ExtensionPanelSurfaceProps> = ({ se
     // A row that went away (or never existed) shows the list instead.
     const selected = panel && selectedId ? findExtensionItem(panel.blocks, selectedId) : null;
 
+    const wakeBanner = hibernated ? (
+        <div
+            className="flex items-center justify-between gap-2 border-b border-border/60 bg-muted/40 px-3 py-2"
+            data-testid="extension-panel-hibernated-banner"
+        >
+            <div className="min-w-0">
+                <p className="typography-ui-label font-medium text-foreground">Session paused (idle)</p>
+                <p className="typography-micro text-muted-foreground">Wake the session to refresh live extension state.</p>
+            </div>
+            <Button size="xs" variant="default" disabled={waking} onClick={handleWake}>
+                {waking ? 'Waking…' : 'Wake session'}
+            </Button>
+        </div>
+    ) : null;
+
     if (!panel) {
         if (!loaded) return null;
+        if (hibernated) {
+            return (
+                <div
+                    className={cn('flex h-full flex-col items-center justify-center gap-2 p-6 text-center', className)}
+                    data-testid="extension-panel-hibernated"
+                >
+                    <p className="typography-ui-label font-medium text-foreground">Session paused (idle)</p>
+                    <p className="max-w-64 text-pretty typography-micro text-muted-foreground">
+                        This session unloaded after being idle. Wake it to bring its extension panels back.
+                    </p>
+                    <div className="flex items-center gap-2">
+                        <Button size="xs" variant="default" disabled={waking} onClick={handleWake}>
+                            {waking ? 'Waking…' : 'Wake session'}
+                        </Button>
+                        {onClose ? <Button size="xs" variant="outline" onClick={onClose}>Close</Button> : null}
+                    </div>
+                </div>
+            );
+        }
         return (
             <div
                 className={cn('flex h-full flex-col items-center justify-center gap-2 p-6 text-center', className)}
@@ -104,22 +157,25 @@ export const ExtensionPanelSurface: React.FC<ExtensionPanelSurfaceProps> = ({ se
                 data-testid="extension-panel"
                 data-extension-panel={panel.id}
             >
-                {selectedId ? <PanelBackBar label="Back" onBack={() => select(null)} /> : null}
-                {showBadge && panel.badge && !selectedId ? (
-                    <p className="px-3 pt-3 typography-micro text-muted-foreground">{panel.badge}</p>
-                ) : null}
-                <ExtensionFrame
-                    title={panel.title}
-                    html={panel.html}
-                    data={panel.data}
-                    item={selectedId}
-                    sessionId={sessionId}
-                    layout="fill"
-                    onOpenPanel={(target, item) => {
-                        if (target === panel.id) select(item ?? null);
-                        else if (open && panels.has(target)) open(target, item);
-                    }}
-                />
+                {wakeBanner}
+                <div className={cn('flex min-h-0 flex-1 flex-col', hibernated && 'pointer-events-none opacity-60 grayscale-[35%]')}>
+                    {selectedId ? <PanelBackBar label="Back" onBack={() => select(null)} /> : null}
+                    {showBadge && panel.badge && !selectedId ? (
+                        <p className="px-3 pt-3 typography-micro text-muted-foreground">{panel.badge}</p>
+                    ) : null}
+                    <ExtensionFrame
+                        title={panel.title}
+                        html={panel.html}
+                        data={panel.data}
+                        item={selectedId}
+                        sessionId={sessionId}
+                        layout="fill"
+                        onOpenPanel={(target, item) => {
+                            if (target === panel.id) select(item ?? null);
+                            else if (open && panels.has(target)) open(target, item);
+                        }}
+                    />
+                </div>
             </div>
         );
     }
@@ -127,30 +183,41 @@ export const ExtensionPanelSurface: React.FC<ExtensionPanelSurfaceProps> = ({ se
     if (selected) {
         return (
             <div className={cn('flex h-full min-h-0 flex-col', className)} data-testid="extension-panel" data-extension-panel={panel.id}>
-                <ItemDetail item={selected} sessionId={sessionId} messageId={messageId} onBack={() => select(null)} />
+                {wakeBanner}
+                <div className={cn('flex min-h-0 flex-1 flex-col', hibernated && 'pointer-events-none opacity-60 grayscale-[35%]')}>
+                    <ItemDetail item={selected} sessionId={sessionId} messageId={messageId} onBack={() => select(null)} />
+                </div>
             </div>
         );
     }
 
     return (
         <div
-            className={cn('flex h-full min-h-0 flex-col overflow-y-auto p-3', className)}
+            className={cn('flex h-full min-h-0 flex-col', className)}
             data-testid="extension-panel"
             data-extension-panel={panel.id}
         >
-            {showBadge && panel.badge ? (
-                <p className="pb-2 typography-micro text-muted-foreground">{panel.badge}</p>
-            ) : null}
-            {panel.blocks.length > 0 ? (
-                <ExtensionBlocks
-                    blocks={panel.blocks}
-                    sessionId={sessionId}
-                    messageId={messageId}
-                    onOpenItem={(item) => select(item.id)}
-                />
-            ) : (
-                <p className="py-6 text-center typography-micro text-muted-foreground">Nothing to show yet</p>
-            )}
+            {wakeBanner}
+            <div
+                className={cn(
+                    'flex min-h-0 flex-1 flex-col overflow-y-auto p-3',
+                    hibernated && 'pointer-events-none opacity-60 grayscale-[35%]',
+                )}
+            >
+                {showBadge && panel.badge ? (
+                    <p className="pb-2 typography-micro text-muted-foreground">{panel.badge}</p>
+                ) : null}
+                {panel.blocks.length > 0 ? (
+                    <ExtensionBlocks
+                        blocks={panel.blocks}
+                        sessionId={sessionId}
+                        messageId={messageId}
+                        onOpenItem={(item) => select(item.id)}
+                    />
+                ) : (
+                    <p className="py-6 text-center typography-micro text-muted-foreground">Nothing to show yet</p>
+                )}
+            </div>
         </div>
     );
 };

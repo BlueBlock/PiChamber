@@ -67,6 +67,12 @@ export interface PiEventPayloads {
    *  this event. Empty payload keeps the wire shape stable and idempotent:
    *  applying the same deletion twice is a no-op. */
   'session.deleted': Record<string, never>;
+  /** The daemon unloaded this idle persisted session to reclaim memory and
+   *  background MCP servers. Clients keep its last extension panels and
+   *  composer controls dimmed in place until the session wakes. */
+  'session.hibernated': {
+    reason: 'idle';
+  };
   'assistant.message.start': PiMessageStartPayload;
   'assistant.message.delta': PiMessageDeltaPayload;
   'assistant.message.end': PiMessageEndPayload;
@@ -301,6 +307,7 @@ const PI_EVENT_KINDS = [
   'session.snapshot',
   'session.lifecycle',
   'session.deleted',
+  'session.hibernated',
   'session.updated',
   'session.title',
   'session.tree.updated',

@@ -299,4 +299,21 @@ describe('a session liveness provider', () => {
     await release();
     expect(await daemon.request('runtime.health', { includeBusySessions: true })).toMatchObject({ busySessions: 0 });
   });
+
+  it('announces session.hibernated on idle unload of a persisted session, but not on urgent release', async () => {
+    const { daemon, pass, becomesEmpty } = await openSessions(['persisted']);
+    const events = await daemon.watch();
+    await pass(IDLE);
+    await becomesEmpty();
+    await events.caughtUp();
+    expect(events.all('session.hibernated').map((frame) => frame.payload)).toMatchObject([
+      { sessionId: 'persisted', reason: 'idle' },
+    ]);
+
+    const released = await openSessions(['urgent']);
+    const urgentEvents = await released.daemon.watch();
+    await released.release();
+    await urgentEvents.caughtUp();
+    expect(urgentEvents.all('session.hibernated')).toEqual([]);
+  });
 });

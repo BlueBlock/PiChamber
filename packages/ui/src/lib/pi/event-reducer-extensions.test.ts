@@ -5,7 +5,7 @@ import { mergeHydratedSession } from '@/sync/pi-session/helpers';
 import { hasSameTranscriptInputs, shouldReuseUserHistory } from '@/sync/suspend-live-tail-records';
 
 import { readSession, SessionFeed, stored } from './__tests__/session-feed';
-import { dismissExtensionDialog, dropExtensionSurface } from './event-reducer';
+import { applyPiEvent, createReducerState, dismissExtensionDialog, dropExtensionSurface } from './event-reducer';
 import { PI_BASH_OUTPUT_MAX_CHARS } from './protocol';
 import type { PiBashExecution, PiExtensionSurfaceMeta } from './protocol';
 
@@ -380,5 +380,49 @@ describe('surfaces an extension draws', () => {
     });
     expect([...feed.session.extensionSurfaces!.keys()]).toEqual(['c2']);
     expect(surface(feed, 'c2')?.frame?.lines).toEqual(['o']);
+  });
+});
+
+describe('idle session hibernation', () => {
+  test('snapshots panels and controls across idle removal clears and clears on wake', () => {
+    const feed = new SessionFeed();
+    feed.send('extension.panel', { panel: { id: 'noc', title: 'NOC', body: { blocks: [] } } });
+    feed.send('extension.control', { control: { id: 'plan', kind: 'toggle', label: 'Plan', value: true, command: 'plan' } });
+    feed.send('session.hibernated', { reason: 'idle' });
+    feed.send('extension.panel', { id: 'noc', removed: true });
+    feed.send('extension.control', { id: 'plan', removed: true });
+
+    expect(feed.session.extensionPanels?.size ?? 0).toBe(0);
+    expect(feed.session.extensionControls?.size ?? 0).toBe(0);
+    expect(feed.session.hibernated?.reason).toBe('idle');
+    expect(feed.session.hibernated?.panels.get('noc')?.title).toBe('NOC');
+    expect(feed.session.hibernated?.controls.get('plan')?.label).toBe('Plan');
+
+    // A live panel re-declaration wakes the session.
+    feed.send('extension.panel', { panel: { id: 'noc', title: 'NOC', body: { blocks: [] } } });
+    expect(feed.session.hibernated).toBeUndefined();
+    expect(feed.session.extensionPanels?.get('noc')?.title).toBe('NOC');
+
+    // A snapshot or busy lifecycle also clears hibernation.
+    feed.send('session.hibernated', { reason: 'idle' });
+    expect(feed.session.hibernated).toBeDefined();
+    feed.send('session.lifecycle', { state: 'busy' });
+    expect(feed.session.hibernated).toBeUndefined();
+  });
+
+  test('ignores session.hibernated for an uncached session without synthesizing reducer state', () => {
+    const initial = createReducerState();
+    const { state, didApply } = applyPiEvent(initial, {
+      protocolVersion: 1,
+      kind: 'event',
+      name: 'session.hibernated',
+      sequence: 5,
+      sessionId: 'bg-session',
+      directory: '/work',
+      payload: { reason: 'idle' },
+    });
+    expect(didApply).toBe(true);
+    expect(state.bySession.has('bg-session')).toBe(false);
+    expect(state.lastSequence.get('bg-session')).toBe(5);
   });
 });

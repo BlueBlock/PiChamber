@@ -1,5 +1,6 @@
 import React from 'react';
 
+import { getPiSessionStore } from '@/apps/pi-session-store';
 import type { IconName } from '@/components/icon/icons';
 import { toast } from '@/components/ui';
 import { onWindowReturn } from '@/lib/onWindowReturn';
@@ -25,6 +26,8 @@ export interface ComposerItem {
   shown: ControlValue;
   /** A click is on its way, or the value isn't known yet. */
   busy: boolean;
+  /** The owning session is hibernated after being idle; clicking wakes it. */
+  hibernated?: boolean;
   icon: IconName | null;
   /** What Settings give every session without its own value. Plugin switches only. */
   defaultOn?: boolean;
@@ -78,9 +81,18 @@ const extensionItem = (
   clicked: ControlValue,
   busy: boolean,
   choose: ComposerItem['choose'],
+  hibernated = false,
 ): ComposerItem => {
   const shown = controlHasValue(control) ? clicked ?? control.value : undefined;
-  return { key: `ext:${control.id}`, control, shown, busy, icon: resolveExtensionControlIcon(control.icon, shown === true), choose };
+  return {
+    key: `ext:${control.id}`,
+    control,
+    shown,
+    busy,
+    ...(hibernated ? { hibernated: true } : {}),
+    icon: resolveExtensionControlIcon(control.icon, shown === true),
+    choose,
+  };
 };
 
 /** A click on its way. Its identity tells it from a later click on the same control. */
@@ -91,16 +103,39 @@ const without = (id: string, click: { value: ControlValue }) => (clicks: Clicks)
 
 /** The open session's controls (`pichamber.control`). */
 function useSessionItems(sessionId: string | null, directory: string | null | undefined): ComposerItem[] {
-  const controls = usePiSessionSnapshot(
+  const { controls, hibernated } = usePiSessionSnapshot(
     (state) => {
-      const declared = sessionId ? state.reducer.bySession.get(sessionId)?.extensionControls : undefined;
-      return declared?.size ? [...declared.values()] : NO_CONTROLS;
+      const session = sessionId ? state.reducer.bySession.get(sessionId) : undefined;
+      if (session?.extensionControls?.size) {
+        return { controls: [...session.extensionControls.values()], hibernated: false };
+      }
+      if (session?.hibernated?.controls.size) {
+        return { controls: [...session.hibernated.controls.values()], hibernated: true };
+      }
+      return { controls: NO_CONTROLS, hibernated: false };
     },
-    (before, after) => before.length === after.length && before.every((control, index) => control === after[index]),
+    (before, after) => (
+      before.hibernated === after.hibernated
+      && before.controls.length === after.controls.length
+      && before.controls.every((control, index) => control === after.controls[index])
+    ),
     sessionId ? `session:${sessionId}` : 'chrome',
     sessionId ?? '',
   );
   const [clicks, setClicks] = React.useState<Clicks>(new Map());
+  const [waking, setWaking] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!hibernated) setWaking(false);
+  }, [hibernated, sessionId]);
+
+  // Auto-wake a visible hibernated session with controls when returning to the window.
+  React.useEffect(() => {
+    if (!sessionId || !hibernated || controls.length === 0) return;
+    return onWindowReturn(() => {
+      void getPiSessionStore().reloadSession(sessionId).catch(() => {});
+    });
+  }, [controls.length, hibernated, sessionId]);
 
   // The extension's value caught up, or the control is gone: stop showing the click's.
   React.useEffect(() => {
@@ -112,11 +147,18 @@ function useSessionItems(sessionId: string | null, directory: string | null | un
 
   // What this folder's extensions declare, for the next draft here to show while it starts.
   React.useEffect(() => {
-    if (sessionId) rememberControls(getRuntimeKey(), directory, controls, { authoritative: false });
-  }, [controls, directory, sessionId]);
+    if (sessionId && !hibernated) rememberControls(getRuntimeKey(), directory, controls, { authoritative: false });
+  }, [controls, directory, hibernated, sessionId]);
 
   return controls.map((control) => {
     const click = clicks.get(control.id);
+    if (hibernated) {
+      return extensionItem(control, undefined, waking, () => {
+        if (!sessionId || waking) return;
+        setWaking(true);
+        void getPiSessionStore().reloadSession(sessionId).catch(() => {}).finally(() => setWaking(false));
+      }, true);
+    }
     return extensionItem(control, click?.value, Boolean(click), (value) => {
       if (!sessionId || (controlHasValue(control) && value === control.value)) return;
       const next = { value };

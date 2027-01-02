@@ -43,7 +43,8 @@ const nameOf = ({ control, shown }: ComposerItem): string => {
 };
 
 /** The tooltip's second line: what the session uses, or what a click does. */
-const hintOf = ({ control, shown, defaultOn }: ComposerItem): string => {
+const hintOf = ({ control, shown, defaultOn, hibernated }: ComposerItem): string => {
+  if (hibernated) return 'Session paused (idle) · Click to wake';
   if (defaultOn !== undefined) {
     const here = shown ? 'On for this session' : 'Off for this session';
     return shown === defaultOn ? here : `${here}, ${defaultOn ? 'on' : 'off'} by default`;
@@ -124,9 +125,9 @@ function ControlList({ control, shown, choose }: ComposerItem) {
  * tells which it does.
  */
 function ControlPill({ item, compact }: { item: ComposerItem; compact: boolean }) {
-  const { control, shown, busy, icon, choose } = item;
+  const { control, shown, busy, hibernated, icon, choose } = item;
   const isToggle = control.kind === 'toggle';
-  const opensList = controlOpensList(control);
+  const opensList = !hibernated && controlOpensList(control);
   // Without an icon there is nothing to shrink to, so the label stays.
   const iconOnly = compact && icon !== null;
   const hint = hintOf(item);
@@ -137,7 +138,8 @@ function ControlPill({ item, compact }: { item: ComposerItem; compact: boolean }
       aria-label={nameOf(item)}
       // Stays focusable while a click lands, so keyboard focus is kept.
       aria-disabled={busy || undefined}
-      onClick={opensList || busy ? undefined : () => choose(nextControlValue(control, shown))}
+      data-hibernated={hibernated ? 'true' : undefined}
+      onClick={opensList || busy ? undefined : () => choose(hibernated ? undefined : nextControlValue(control, shown))}
       className={cn(
         'flex h-6 min-w-0 shrink-0 items-center justify-center gap-1.5 rounded-full transition-colors',
         'focus:outline-none focus-visible:bg-interactive-active focus-visible:text-foreground',
@@ -153,6 +155,7 @@ function ControlPill({ item, compact }: { item: ComposerItem; compact: boolean }
           'dark:bg-[color-mix(in_srgb,var(--primary-base)_16%,transparent)]',
           'dark:hover:bg-[color-mix(in_srgb,var(--primary-base)_22%,transparent)]',
         ],
+        hibernated && 'opacity-50 grayscale hover:opacity-80',
       )}
       data-extension-control={control.id}
     >

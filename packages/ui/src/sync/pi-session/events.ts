@@ -143,7 +143,10 @@ export class Events {
         continue;
       }
       // A transcript that was dropped, or a snapshot, which carries none.
-      if ((!before && hadPosition) || event.name === 'session.snapshot') toRestore.add(sessionId);
+      // Never wake an evicted background session on a hibernation notice.
+      if (((!before && hadPosition) && event.name !== 'session.hibernated') || event.name === 'session.snapshot') {
+        toRestore.add(sessionId);
+      }
       if (event.name === 'extension.custom.dismiss') {
         const surface = before?.extensionSurfaces?.get(event.payload.surfaceId);
         if (surface) dismissals.push({ sessionId, reason: event.payload.reason, surface });

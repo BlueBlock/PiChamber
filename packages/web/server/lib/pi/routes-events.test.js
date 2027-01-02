@@ -62,6 +62,7 @@ describe('projectEventFrame', () => {
     ['session.archive', { archived: true, path: '/private' }, { archived: true }],
     ['session.updated', { title: '  Fix the parser  ', endpoint: '/private/socket' }, { title: 'Fix the parser' }],
     ['session.tree.updated', {}, {}],
+    ['session.hibernated', { reason: 'idle', extra: 'dropped' }, { reason: 'idle' }],
     ['session.model', { model, source: 'extension' }, { model, source: 'extension' }],
     ['session.model', { model, source: 'other' }, { model }],
     [
@@ -138,6 +139,8 @@ describe('projectEventFrame', () => {
     ['session.title', { generating: 'yes' }],
     ['session.title', {}],
     ['session.archive', { archived: 'yes' }],
+    ['session.hibernated', { reason: 'other' }],
+    ['session.hibernated', {}],
     ['session.input', {}],
     ['session.input', { pending: { count: 'many' } }],
     ['session.input', { pending: { count: 1, kind: 'input' } }],
