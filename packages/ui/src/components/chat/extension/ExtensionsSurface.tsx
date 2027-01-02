@@ -3,7 +3,7 @@ import * as React from 'react';
 import { usePiSessionSnapshot } from '@/sync/pi-session-context';
 import { showingRailPanel, useRailPanels } from '@/components/extensions/railPanels';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
-import type { RailPanelEntry } from '@/lib/surfaces/panels';
+import { promoteRailPanel, type RailPanelEntry } from '@/lib/surfaces/panels';
 import { normalizeContextPanelDirectoryKey, useUIStore } from '@/stores/useUIStore';
 import { AnsiText } from '@/components/chat/AnsiText';
 import { useExtensionTextClass } from '@/components/chat/extension/custom/extensionPalette';
@@ -53,6 +53,11 @@ export const ExtensionsSurface: React.FC<ExtensionsSurfaceProps> = ({ sessionId,
     () => [...railPanels.rail, ...railPanels.overflow, ...railPanels.hiddenElsewhere],
     [railPanels],
   );
+  const visibleExtensionIds = React.useMemo(
+    () => railPanels.rail.filter((entry) => !entry.native).map((entry) => entry.railId),
+    [railPanels.rail],
+  );
+  const setRailOrder = useUIStore((state) => state.setContextRailOrder);
 
   const toggleWidget = React.useCallback((key: string) => {
     setCollapsedWidgets((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -87,6 +92,7 @@ export const ExtensionsSurface: React.FC<ExtensionsSurfaceProps> = ({ sessionId,
               hidden={hidden.includes(panel.railId)}
               onRail={railPanels.rail.some((entry) => entry.railId === panel.railId)}
               directoryKey={directoryKey}
+              onPromote={() => setRailOrder(promoteRailPanel(railOrder, visibleExtensionIds, panel.railId))}
             />
           ))}
         </SurfaceSection>
@@ -122,17 +128,25 @@ export const ExtensionsSurface: React.FC<ExtensionsSurfaceProps> = ({ sessionId,
  * back. A panel the session does not run has no Hide: on the rail it is only
  * an open tab, so its button closes that tab; hidden, it can still be shown.
  */
-const PanelRow: React.FC<{ panel: RailPanelEntry; hidden: boolean; onRail: boolean; directoryKey: string }> = ({
+const PanelRow: React.FC<{
+  panel: RailPanelEntry;
+  hidden: boolean;
+  onRail: boolean;
+  directoryKey: string;
+  onPromote: () => void;
+}> = ({
   panel,
   hidden,
   onRail,
   directoryKey,
+  onPromote,
 }) => {
   const openPanel = useUIStore((state) => state.openContextRailPanel);
   const closePanel = useUIStore((state) => state.closeContextRailPanel);
   const setHidden = useUIStore((state) => state.setContextRailPanelHidden);
   // Hidden and not running here: there is nothing to open.
   const canOpen = Boolean(directoryKey) && !(panel.absent && !onRail);
+  const isOverflow = !hidden && !panel.absent && !onRail;
   const status = hidden ? 'Hidden' : panel.absent ? 'Not running' : onRail ? '' : 'Rail is full';
   const content = (
     <>
@@ -167,11 +181,12 @@ const PanelRow: React.FC<{ panel: RailPanelEntry; hidden: boolean; onRail: boole
         onClick={() => {
           if (hidden) setHidden(panel.railId, false);
           else if (panel.absent) closePanel(directoryKey, panel.railId);
+          else if (isOverflow) onPromote();
           else setHidden(panel.railId, true);
         }}
         className="shrink-0 rounded-md px-2 py-1 typography-micro text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--interactive-focus-ring)]"
       >
-        {hidden ? 'Show on rail' : panel.absent ? 'Close' : 'Hide from rail'}
+        {hidden ? 'Show on rail' : panel.absent ? 'Close' : isOverflow ? 'Move to rail' : 'Hide from rail'}
       </button>
     </div>
   );

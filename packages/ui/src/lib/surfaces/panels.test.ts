@@ -5,6 +5,7 @@ import {
   MAX_EXTENSION_RAIL_ITEMS,
   buildRailPanels,
   parseRailPanelId,
+  promoteRailPanel,
   reorderRailGroup,
   resolvePanelIcon,
   type NativeRailPanel,
@@ -119,5 +120,21 @@ describe('reorderRailGroup', () => {
   test('an absent panel between two present ones keeps its place', () => {
     expect(reorderRailGroup(['ext:a', 'ext:gone', 'ext:b'], ['ext:a', 'ext:b'], 'ext:b', 'ext:a'))
       .toEqual(['ext:b', 'ext:gone', 'ext:a']);
+  });
+});
+
+describe('promoteRailPanel', () => {
+  test('moves an overflow panel ahead of visible extension panels and preserves native panels', () => {
+    expect(promoteRailPanel([], ['ext:a', 'ext:b', 'ext:c', 'ext:d'], 'ext:e'))
+      .toEqual(['ext:e', 'ext:a', 'ext:b', 'ext:c', 'ext:d']);
+    expect(promoteRailPanel(['git', 'plugin:subagents/agents', 'ext:a', 'ext:b', 'ext:c', 'ext:d', 'ext:e'], ['ext:a', 'ext:b', 'ext:c', 'ext:d'], 'ext:e'))
+      .toEqual(['git', 'plugin:subagents/agents', 'ext:e', 'ext:a', 'ext:b', 'ext:c', 'ext:d']);
+    const after = buildRailPanels({
+      ...base,
+      live: ['a', 'b', 'c', 'd', 'e'].map((id) => live(id)),
+      railOrder: promoteRailPanel([], ['ext:a', 'ext:b', 'ext:c', 'ext:d'], 'ext:e'),
+    });
+    expect(after.rail.map((panel) => panel.railId)).toEqual(['ext:e', 'ext:a', 'ext:b', 'ext:c']);
+    expect(after.overflow.map((panel) => panel.railId)).toEqual(['ext:d']);
   });
 });

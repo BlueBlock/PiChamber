@@ -229,3 +229,26 @@ export const reorderRailGroup = (
   const placed = railOrder.map((id) => (group.has(id) ? moved[next++] : id));
   return [...placed, ...moved.slice(next)];
 };
+
+/**
+ * Promote an overflow extension panel onto the visible rail slots by placing
+ * `targetRailId` ahead of the first visible extension panel in `railOrder`
+ * while keeping non-extension items (built-ins and native panels) in place.
+ */
+export const promoteRailPanel = (
+  railOrder: readonly string[],
+  visibleExtensionIds: readonly string[],
+  targetRailId: string,
+): string[] => {
+  const withoutTarget = railOrder.filter((id) => id !== targetRailId);
+  const visibleSet = new Set(visibleExtensionIds);
+  const insertAt = withoutTarget.findIndex((id) => visibleSet.has(id));
+  const next = insertAt === -1
+    ? [targetRailId, ...withoutTarget]
+    : [...withoutTarget.slice(0, insertAt), targetRailId, ...withoutTarget.slice(insertAt)];
+  const present = new Set(next);
+  for (const id of visibleExtensionIds) {
+    if (!present.has(id)) next.push(id);
+  }
+  return next;
+};
