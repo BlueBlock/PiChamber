@@ -13,8 +13,33 @@ import type { ExtensionPanel } from '@/lib/pi/extension-blocks';
 
 export const EXTENSION_PANEL_MODE = 'extension-panel' as const;
 
-/** Extension items the rail shows; the rest are listed in the Extensions panel. */
+/** Default extension items the rail shows when rail height is unmeasured. */
 export const MAX_EXTENSION_RAIL_ITEMS = 4;
+/** Maximum extension items the rail shows on tall desktop viewports. */
+export const MAX_ADAPTIVE_EXTENSION_RAIL_ITEMS = 8;
+/** Minimum extension items kept visible on very short viewports. */
+const MIN_ADAPTIVE_EXTENSION_RAIL_ITEMS = 2;
+const RAIL_ITEM_PITCH_PX = 40;
+const RAIL_DIVIDER_OVERHEAD_PX = 24;
+
+/**
+ * How many extension panels fit cleanly on the rail at its measured height.
+ * Falls back to `MAX_EXTENSION_RAIL_ITEMS` (4) when unmeasured (0 / tests),
+ * shrinks down to 2 on short viewports, and grows up to 8 on tall screens.
+ */
+export const computeAdaptiveExtensionRailLimit = ({
+  railHeightPx,
+  builtInCount,
+  nativeCount = 0,
+}: {
+  railHeightPx: number;
+  builtInCount: number;
+  nativeCount?: number;
+}): number => {
+  if (!Number.isFinite(railHeightPx) || railHeightPx <= 0) return MAX_EXTENSION_RAIL_ITEMS;
+  const available = Math.floor((railHeightPx - RAIL_DIVIDER_OVERHEAD_PX) / RAIL_ITEM_PITCH_PX) - builtInCount - nativeCount;
+  return Math.max(MIN_ADAPTIVE_EXTENSION_RAIL_ITEMS, Math.min(MAX_ADAPTIVE_EXTENSION_RAIL_ITEMS, available));
+};
 
 export type RailPanelId = `ext:${string}` | `plugin:${string}`;
 
@@ -91,6 +116,8 @@ interface BuildRailPanelsOptions {
    * would otherwise follow you into every other session of the folder.
    */
   showing: { railId: string; label: string | null } | null;
+  /** Max visible extension panels on the rail (defaults to `MAX_EXTENSION_RAIL_ITEMS`). */
+  maxExtensionRailItems?: number;
 }
 
 export interface RailPanels {
@@ -123,7 +150,18 @@ const orderByRail = <T extends { railId: string }>(entries: T[], railOrder: read
     .map(({ entry }) => entry);
 };
 
-export const buildRailPanels = ({ native, live, railOrder, hidden, showing }: BuildRailPanelsOptions): RailPanels => {
+export const buildRailPanels = ({
+  native,
+  live,
+  railOrder,
+  hidden,
+  showing,
+  maxExtensionRailItems = MAX_EXTENSION_RAIL_ITEMS,
+}: BuildRailPanelsOptions): RailPanels => {
+  const extensionLimit = Math.max(
+    1,
+    Math.min(MAX_ADAPTIVE_EXTENSION_RAIL_ITEMS, Math.floor(maxExtensionRailItems)),
+  );
   const hiddenSet = new Set(hidden);
   const listed = new Set<string>();
   const nativeShown: RailPanelEntry[] = [];
@@ -178,7 +216,7 @@ export const buildRailPanels = ({ native, live, railOrder, hidden, showing }: Bu
     // The panel showing now keeps its item even when hidden or over the
     // limit, so the open panel always has a rail item.
     const pinned = showing?.railId === entry.railId;
-    if (!pinned && (hiddenSet.has(entry.railId) || shown.length >= MAX_EXTENSION_RAIL_ITEMS)) {
+    if (!pinned && (hiddenSet.has(entry.railId) || shown.length >= extensionLimit)) {
       overflow.push(entry);
     } else {
       shown.push(entry);

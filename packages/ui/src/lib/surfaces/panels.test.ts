@@ -2,8 +2,10 @@ import { describe, expect, test } from 'bun:test';
 
 import type { ExtensionPanel } from '@/lib/pi/extension-blocks';
 import {
+  MAX_ADAPTIVE_EXTENSION_RAIL_ITEMS,
   MAX_EXTENSION_RAIL_ITEMS,
   buildRailPanels,
+  computeAdaptiveExtensionRailLimit,
   parseRailPanelId,
   promoteRailPanel,
   reorderRailGroup,
@@ -107,6 +109,25 @@ describe('buildRailPanels', () => {
     const [panel] = buildRailPanels({ ...base, live: [live('a', { count: 3, attention: 'error', icon: 'not-an-icon', badge: '3 left' })] }).rail;
     expect(panel).toMatchObject({ count: 3, attention: 'error', icon: 'puzzle', description: '3 left', native: false });
     expect(resolvePanelIcon('robot-2')).toBe('robot-2');
+  });
+
+  test('custom maxExtensionRailItems adapts the visible extension panel slots up to the adaptive cap', () => {
+    const panels = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((id) => live(id));
+    const tall = buildRailPanels({ ...base, live: panels, maxExtensionRailItems: MAX_ADAPTIVE_EXTENSION_RAIL_ITEMS });
+    expect(tall.rail.map((panel) => panel.railId)).toEqual(['ext:a', 'ext:b', 'ext:c', 'ext:d', 'ext:e', 'ext:f', 'ext:g', 'ext:h']);
+    expect(tall.overflow.map((panel) => panel.railId)).toEqual(['ext:i']);
+    const clamped = buildRailPanels({ ...base, live: panels, maxExtensionRailItems: 99 });
+    expect(clamped.rail).toHaveLength(MAX_ADAPTIVE_EXTENSION_RAIL_ITEMS);
+  });
+});
+
+describe('computeAdaptiveExtensionRailLimit', () => {
+  test('returns default when unmeasured and scales between 2 and 8 with rail height', () => {
+    expect(computeAdaptiveExtensionRailLimit({ railHeightPx: 0, builtInCount: 6 })).toBe(MAX_EXTENSION_RAIL_ITEMS);
+    expect(computeAdaptiveExtensionRailLimit({ railHeightPx: 300, builtInCount: 6 })).toBe(2);
+    expect(computeAdaptiveExtensionRailLimit({ railHeightPx: 450, builtInCount: 6 })).toBe(4);
+    expect(computeAdaptiveExtensionRailLimit({ railHeightPx: 650, builtInCount: 6, nativeCount: 1 })).toBe(8);
+    expect(computeAdaptiveExtensionRailLimit({ railHeightPx: 1100, builtInCount: 8, nativeCount: 1 })).toBe(MAX_ADAPTIVE_EXTENSION_RAIL_ITEMS);
   });
 });
 

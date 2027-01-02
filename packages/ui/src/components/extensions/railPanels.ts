@@ -2,7 +2,7 @@ import React from 'react';
 
 import type { ExtensionPanel } from '@/lib/pi/extension-blocks';
 import type { PiReducerSessionState } from '@/lib/pi/reducers/reducerTypes';
-import { EXTENSION_PANEL_MODE, buildRailPanels, type RailPanels } from '@/lib/surfaces/panels';
+import { EXTENSION_PANEL_MODE, MAX_EXTENSION_RAIL_ITEMS, buildRailPanels, type RailPanels } from '@/lib/surfaces/panels';
 import { getNativeRailPanels } from '@/plugins/registry';
 import type { ContextPanelDirectoryState } from '@/stores/ui/contextPanel';
 import { usePiSessionSnapshot } from '@/sync/pi-session-context';
@@ -10,6 +10,28 @@ import type { PiSessionTopic } from '@/sync/pi-session/types';
 import { useSessionExtensionPanels } from './panelState';
 
 type RailShowing = { railId: string; label: string | null } | null;
+
+let adaptiveExtensionRailLimit = MAX_EXTENSION_RAIL_ITEMS;
+const adaptiveLimitListeners = new Set<() => void>();
+
+/** Last measured extension slot budget published by `ContextPanelRail`. */
+export const getAdaptiveExtensionRailLimit = (): number => adaptiveExtensionRailLimit;
+
+export const setAdaptiveExtensionRailLimit = (limit: number): void => {
+  if (adaptiveExtensionRailLimit === limit) return;
+  adaptiveExtensionRailLimit = limit;
+  for (const listener of adaptiveLimitListeners) listener();
+};
+
+const subscribeAdaptiveLimit = (listener: () => void) => {
+  adaptiveLimitListeners.add(listener);
+  return () => {
+    adaptiveLimitListeners.delete(listener);
+  };
+};
+
+export const useAdaptiveExtensionRailLimit = (): number =>
+  React.useSyncExternalStore(subscribeAdaptiveLimit, getAdaptiveExtensionRailLimit, () => MAX_EXTENSION_RAIL_ITEMS);
 
 /**
  * The rail panel the folder's context panel shows right now (open, on an
@@ -30,13 +52,26 @@ export const selectRailPanels = (
   hidden: readonly string[],
   showing: RailShowing,
   draftPanels?: ReadonlyMap<string, ExtensionPanel>,
+  maxExtensionRailItems = getAdaptiveExtensionRailLimit(),
 ): RailPanels => buildRailPanels({
   native: getNativeRailPanels(session),
   live: [...((session?.extensionPanels ?? draftPanels)?.values() ?? [])],
   railOrder,
   hidden,
   showing,
+  maxExtensionRailItems,
 });
+
+/** Count of available native panels for a session (used for rail slot budgeting). */
+export const useNativeRailPanelCount = (sessionId: string | null | undefined): number => {
+  const topic: PiSessionTopic = sessionId ? `session:${sessionId}` : 'chrome';
+  return usePiSessionSnapshot<number>(
+    (state) => getNativeRailPanels(sessionId ? state.reducer.bySession.get(sessionId) : undefined)
+      .filter((panel) => panel.available).length,
+    undefined,
+    topic,
+  );
+};
 
 /** The rail's panels for the selected session; re-renders only when one of them changes. */
 export const useRailPanels = (
@@ -44,7 +79,10 @@ export const useRailPanels = (
   railOrder: readonly string[],
   hidden: readonly string[],
   showing: RailShowing,
+  maxExtensionRailItems?: number,
 ): RailPanels => {
+  const adaptiveLimit = useAdaptiveExtensionRailLimit();
+  const limit = maxExtensionRailItems ?? adaptiveLimit;
   const topic: PiSessionTopic = sessionId ? `session:${sessionId}` : 'chrome';
   // Which native panels have content, as a string so equality is exact.
   const nativeKey = usePiSessionSnapshot<string>(
@@ -67,6 +105,7 @@ export const useRailPanels = (
       railOrder,
       hidden,
       showing: showingId ? { railId: showingId, label: showingLabel } : null,
+      maxExtensionRailItems: limit,
     });
-  }, [hidden, live, nativeKey, railOrder, showingId, showingLabel]);
+  }, [hidden, limit, live, nativeKey, railOrder, showingId, showingLabel]);
 };

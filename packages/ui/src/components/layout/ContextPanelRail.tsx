@@ -5,16 +5,42 @@ import { CSS } from '@dnd-kit/utilities';
 
 import { Icon } from '@/components/icon/Icon';
 import type { IconName } from '@/components/icon/icons';
-import { showingRailPanel, useRailPanels } from '@/components/extensions/railPanels';
+import {
+  setAdaptiveExtensionRailLimit,
+  showingRailPanel,
+  useNativeRailPanelCount,
+  useRailPanels,
+} from '@/components/extensions/railPanels';
+import { Button } from '@/components/ui/button';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { ContextGauge, ContextUsageDetails } from '@/components/ui/ContextUsageDisplay';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useContextUsage } from '@/hooks/useContextUsage';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import { getEffectiveShortcutPrefix, isShortcutPrefixHeld } from '@/lib/shortcuts';
-import { isRailPanelId, reorderRailGroup } from '@/lib/surfaces/panels';
-import { getContextRailItems, getGitRailPresentation, sortContextSurfaces, toGitHubRailScopeState } from '@/lib/surfaces/registry';
+import {
+  MAX_EXTENSION_RAIL_ITEMS,
+  computeAdaptiveExtensionRailLimit,
+  isRailPanelId,
+  promoteRailPanel,
+  reorderRailGroup,
+} from '@/lib/surfaces/panels';
+import {
+  getContextRailItems,
+  getGitRailPresentation,
+  getVisibleContextRailSurfaces,
+  sortContextSurfaces,
+  toGitHubRailScopeState,
+} from '@/lib/surfaces/registry';
 import { cn } from '@/lib/utils';
 import { useDraftExtensionPanels } from '@/plugins/useDraftRuntime';
 import { useGitHubScopeStore } from '@/stores/useGitHubScopeStore';
@@ -93,39 +119,47 @@ const RailButton: React.FC<{
   gauge?: React.ReactNode;
   tooltip?: React.ReactNode;
   menu?: React.ReactNode;
+  dropdown?: {
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+    content: React.ReactNode;
+  };
   onSelect: () => void;
-}> = ({ id, icon, label, description, active, number, count = 0, countLabel, dot, gauge, tooltip, menu, onSelect }) => {
+}> = ({ id, icon, label, description, active, number, count = 0, countLabel, dot, gauge, tooltip, menu, dropdown, onSelect }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
-  const button = (
+  const triggerButton = (
+    <button
+      type="button"
+      {...attributes}
+      {...listeners}
+      onClick={dropdown ? undefined : onSelect}
+      aria-label={count > 0 ? `${label}, ${countLabel ?? count}` : label}
+      aria-pressed={active}
+      className={cn(
+        'flex h-9 w-9 touch-none select-none items-center justify-center rounded-lg transition-colors',
+        active
+          ? 'selected-raised'
+          : 'text-muted-foreground hover:bg-interactive-hover hover:text-foreground',
+      )}
+    >
+      {gauge ?? <Icon name={icon} className="size-[18px]" />}
+      {number !== null ? (
+        <span aria-hidden="true" className={cn(badgeClass, 'right-0 top-0 bg-surface-muted font-medium text-muted-foreground')}>
+          {number % 10}
+        </span>
+      ) : dot ? (
+        <span aria-hidden="true" className={cn('absolute right-1 top-1 h-1.5 w-1.5 rounded-full', DOT_CLASS[dot])} />
+      ) : count > 0 ? (
+        <span aria-hidden="true" className={cn(badgeClass, 'right-0 top-0 bg-sidebar bg-[linear-gradient(var(--status-info-background),var(--status-info-background))] font-semibold text-status-info')}>
+          {count > 99 ? '99+' : count}
+        </span>
+      ) : null}
+    </button>
+  );
+  const buttonWithTooltip = (
     <Tooltip delayDuration={150}>
       <TooltipTrigger asChild>
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          onClick={onSelect}
-          aria-label={count > 0 ? `${label}, ${countLabel ?? count}` : label}
-          aria-pressed={active}
-          className={cn(
-            'flex h-9 w-9 touch-none select-none items-center justify-center rounded-lg transition-colors',
-            active
-              ? 'selected-raised'
-              : 'text-muted-foreground hover:bg-interactive-hover hover:text-foreground',
-          )}
-        >
-          {gauge ?? <Icon name={icon} className="size-[18px]" />}
-          {number !== null ? (
-            <span aria-hidden="true" className={cn(badgeClass, 'right-0 top-0 bg-surface-muted font-medium text-muted-foreground')}>
-              {number % 10}
-            </span>
-          ) : dot ? (
-            <span aria-hidden="true" className={cn('absolute right-1 top-1 h-1.5 w-1.5 rounded-full', DOT_CLASS[dot])} />
-          ) : count > 0 ? (
-            <span aria-hidden="true" className={cn(badgeClass, 'right-0 top-0 bg-sidebar bg-[linear-gradient(var(--status-info-background),var(--status-info-background))] font-semibold text-status-info')}>
-              {count > 99 ? '99+' : count}
-            </span>
-          ) : null}
-        </button>
+        {dropdown ? <DropdownMenuTrigger asChild>{triggerButton}</DropdownMenuTrigger> : triggerButton}
       </TooltipTrigger>
       <TooltipContent side="left" sideOffset={8}>
         {tooltip ?? (
@@ -138,6 +172,19 @@ const RailButton: React.FC<{
       </TooltipContent>
     </Tooltip>
   );
+  const button = dropdown ? (
+    <DropdownMenu
+      open={dropdown.open && !isDragging}
+      onOpenChange={(next) => {
+        if (!isDragging) dropdown.onOpenChange(next);
+      }}
+    >
+      {buttonWithTooltip}
+      <DropdownMenuContent side="left" align="end" sideOffset={8} className="min-w-[220px] max-w-[280px]">
+        {dropdown.content}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : buttonWithTooltip;
   return (
     <div
       ref={setNodeRef}
@@ -199,13 +246,60 @@ export const ContextPanelRail: React.FC = () => {
   const percentage = usage?.percentage ?? null;
   const activeTab = panelState?.isOpen ? panelState.tabs.find((tab) => tab.id === panelState.activeTabId) : undefined;
   const widgets = useUnseenWidgets(sessionId, activeTab?.mode === 'extensions');
+
+  const navRef = React.useRef<HTMLElement | null>(null);
+  const [overflowMenuOpen, setOverflowMenuOpen] = React.useState(false);
+  const githubRailScope = toGitHubRailScopeState(githubScope);
+  const reservedSurfaceCount = getVisibleContextRailSurfaces({
+    railOrder,
+    tabs: panelState?.tabs ?? [],
+    githubScope: githubRailScope,
+    hasExtensionContent: true,
+  }).length;
+  const nativePanelCount = useNativeRailPanelCount(panelSessionId);
+  const [maxExtensionRailItems, setMaxExtensionRailItems] = React.useState(MAX_EXTENSION_RAIL_ITEMS);
+  React.useEffect(() => {
+    const el = navRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') {
+      setMaxExtensionRailItems(MAX_EXTENSION_RAIL_ITEMS);
+      return;
+    }
+    const measure = () => {
+      const next = computeAdaptiveExtensionRailLimit({
+        railHeightPx: el.getBoundingClientRect().height,
+        builtInCount: reservedSurfaceCount,
+        nativeCount: nativePanelCount,
+      });
+      setMaxExtensionRailItems((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [nativePanelCount, reservedSurfaceCount]);
+
+  React.useEffect(() => {
+    setAdaptiveExtensionRailLimit(maxExtensionRailItems);
+  }, [maxExtensionRailItems]);
+  React.useEffect(() => () => setAdaptiveExtensionRailLimit(MAX_EXTENSION_RAIL_ITEMS), []);
+
   // Panels that are hidden or over the limit are listed in Extensions, which carries their dot.
-  const { rail, overflow } = useRailPanels(panelSessionId, railOrder, railHidden, showingRailPanel(panelState));
+  const { rail, overflow } = useRailPanels(
+    panelSessionId,
+    railOrder,
+    railHidden,
+    showingRailPanel(panelState),
+    maxExtensionRailItems,
+  );
+  React.useEffect(() => {
+    if (overflow.length === 0 || activeTab?.mode === 'extensions') setOverflowMenuOpen(false);
+  }, [activeTab?.mode, overflow.length]);
+
   const overflowDot = (['error', 'warning'] as const).find((tone) => overflow.some((panel) => panel.attention === tone));
   const items = getContextRailItems({
     railOrder,
     tabs: panelState?.tabs ?? [],
-    githubScope: toGitHubRailScopeState(githubScope),
+    githubScope: githubRailScope,
     hasExtensionContent: widgets.any || overflow.length > 0,
     panels: rail,
   });
@@ -228,7 +322,7 @@ export const ContextPanelRail: React.FC = () => {
   if (!directory) return null;
 
   const buttons = items.map((item, index) => {
-    const number = showNumbers ? index + 1 : null;
+    const number = showNumbers && index < 10 ? index + 1 : null;
     if (item.kind === 'panel') {
       const { panel } = item;
       return (
@@ -260,6 +354,8 @@ export const ContextPanelRail: React.FC = () => {
       );
     }
     const surface = item.id === 'git' ? { ...item.surface, ...getGitRailPresentation(isGitRepo) } : item.surface;
+    const showOverflowPopover = surface.id === 'extensions' && overflow.length > 0 && activeTab?.mode !== 'extensions';
+    const visibleExtensionIds = rail.filter((entry) => !entry.native).map((entry) => entry.railId);
     return (
       <RailButton
         key={surface.id}
@@ -271,7 +367,73 @@ export const ContextPanelRail: React.FC = () => {
         number={number}
         onSelect={() => openContextSurface(directory, surface.mode)}
         {...(surface.id === 'git' && isGitRepo ? { count: changedFiles, countLabel: `${changedFiles} changed ${changedFiles === 1 ? 'file' : 'files'}` } : {})}
-        {...(surface.id === 'extensions' ? { dot: overflowDot ?? (widgets.unseen ? 'info' : null) } : {})}
+        {...(surface.id === 'extensions' ? {
+          dot: overflowDot ?? (widgets.unseen ? 'info' : null),
+          ...(overflow.length > 0 ? {
+            count: overflow.length,
+            countLabel: `${overflow.length} overflow ${overflow.length === 1 ? 'panel' : 'panels'}`,
+          } : {}),
+        } : {})}
+        {...(showOverflowPopover ? {
+          dropdown: {
+            open: overflowMenuOpen,
+            onOpenChange: setOverflowMenuOpen,
+            content: (
+              <>
+                <DropdownMenuLabel className="typography-micro text-muted-foreground">
+                  {overflow.length === 1 ? '1 overflow panel' : `${overflow.length} overflow panels`}
+                </DropdownMenuLabel>
+                {overflow.map((panel) => {
+                  const isHidden = railHidden.includes(panel.railId);
+                  return (
+                    <div key={panel.railId} className="flex items-center gap-0.5">
+                      <DropdownMenuItem
+                        className="min-w-0 flex-1"
+                        onClick={() => openContextRailPanel(directory, panel.railId, panel.label, { toggle: false })}
+                      >
+                        <Icon name={panel.icon} className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1 truncate">{panel.label}</span>
+                        {panel.attention ? (
+                          <span
+                            aria-hidden="true"
+                            className={cn('size-1.5 shrink-0 rounded-full', DOT_CLASS[panel.attention])}
+                          />
+                        ) : panel.count && panel.count > 0 ? (
+                          <span className="shrink-0 tabular-nums typography-micro text-muted-foreground">
+                            {panel.count > 99 ? '99+' : panel.count}
+                          </span>
+                        ) : null}
+                      </DropdownMenuItem>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="h-7 shrink-0 px-1.5 text-muted-foreground hover:text-foreground"
+                        aria-label={isHidden ? `Show ${panel.label} on rail` : `Move ${panel.label} to rail`}
+                        title={isHidden ? 'Show on rail' : 'Move to rail'}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          if (isHidden) {
+                            setContextRailPanelHidden(panel.railId, false);
+                          } else {
+                            setContextRailOrder(promoteRailPanel(useUIStore.getState().contextRailOrder, visibleExtensionIds, panel.railId));
+                          }
+                          setOverflowMenuOpen(false);
+                        }}
+                      >
+                        <Icon name="pushpin" className="size-3.5" />
+                      </Button>
+                    </div>
+                  );
+                })}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => openContextSurface(directory, 'extensions')}>
+                  <Icon name="plug-2" className="size-3.5 text-muted-foreground" />
+                  <span>Open Extensions</span>
+                </DropdownMenuItem>
+              </>
+            ),
+          },
+        } : {})}
         // An empty ring looks stalled, so the plain icon stays until there are numbers.
         {...(surface.id === 'context' && usage && percentage !== null ? {
           gauge: <ContextGauge percentage={percentage} />,
@@ -283,7 +445,7 @@ export const ContextPanelRail: React.FC = () => {
   const surfaceCount = items.length - rail.length;
 
   return (
-    <nav aria-label="Panel surfaces" className="flex h-full w-11 flex-shrink-0 flex-col items-center gap-1 pb-1 pt-0.5">
+    <nav ref={navRef} aria-label="Panel surfaces" className="flex h-full w-11 flex-shrink-0 flex-col items-center gap-1 pb-1 pt-0.5">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={items.slice(0, surfaceCount).map((item) => item.id)} strategy={verticalListSortingStrategy}>
           {buttons.slice(0, surfaceCount)}

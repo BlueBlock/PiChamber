@@ -63,9 +63,18 @@ a shimmering word (`WorkingLabel`), never a spinner; extension pages get the
 same as `<pc-working>`.
 
 `buildRailPanels` decides what the rail shows: native panels with content,
-and at most `MAX_EXTENSION_RAIL_ITEMS` (4) extension panels, neither hidden
+and up to the height-adaptive extension slot limit (`computeAdaptiveExtensionRailLimit`,
+default `MAX_EXTENSION_RAIL_ITEMS` = 4 when unmeasured, shrinking down to 2 on
+short viewports and expanding up to `MAX_ADAPTIVE_EXTENSION_RAIL_ITEMS` = 8 on
+tall screens; shared between `ContextPanelRail`, `ExtensionsSurface`, and
+`useKeyboardShortcuts` via `railPanels.ts`), neither hidden
 (`useUIStore.contextRailHidden`, set from any panel item's context menu or
-the Extensions panel; native panels never count toward the limit). The
+the Extensions panel; native panels never count toward the limit). Shortcut
+digit badges are drawn only for the first 10 rail slots (`index < 10`) so
+items beyond slot 10 never draw a duplicate `1`. When overflow panels exist
+and the Extensions surface is not currently open, clicking the Extensions rail
+icon opens a quick overflow popover with one-click open, Move/Show on rail,
+and Open Extensions. The
 panel showing now keeps its item on the rail, so hiding a panel also closes
 its tabs in every folder (`setContextRailPanelHidden`). The rest, native ones included,
 go to the Extensions panel, which lists every panel with Hide from rail or
